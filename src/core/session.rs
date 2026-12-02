@@ -191,6 +191,15 @@ fn build_innertube_url(
     Ok(url)
 }
 
+/// Largest HTTP/2 response header block accepted from YouTube.
+///
+/// hyper's client default is 16 KiB. YouTube's responses carry a
+/// `connection-allowlist-report-only` header listing hundreds of Google
+/// origins, which pushed the whole header block past 16 KiB in December
+/// 2026; hyper then resets every stream with `PROTOCOL_ERROR`. Browsers and
+/// curl accept far larger header blocks, so match them instead.
+const HTTP2_MAX_HEADER_LIST_SIZE: u32 = 256 * 1024;
+
 impl Session {
     /// Create a new `Session` instance.
     /// Fetches initial config from YouTube's `sw.js_data` or falls back to local generation.
@@ -204,6 +213,7 @@ impl Session {
         }
 
         let http_client = reqwest::Client::builder()
+            .http2_max_header_list_size(HTTP2_MAX_HEADER_LIST_SIZE)
             .cookie_store(true)
             .gzip(true)
             .brotli(true)
