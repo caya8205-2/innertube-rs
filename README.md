@@ -236,7 +236,8 @@ cargo clippy --all-targets -- -D warnings
 
 ## Documentation
 
-Full API reference is available at [docs.rs/innertube-rs](https://docs.rs/innertube-rs).
+- **API Reference**: Full crate documentation is available at [docs.rs/innertube-rs](https://docs.rs/innertube-rs).
+- **Architecture & Guides**: Interactive codebase documentation is indexed on [DeepWiki](https://deepwiki.com/caya8205-2/innertube-rs).
 
 To generate local documentation:
 
