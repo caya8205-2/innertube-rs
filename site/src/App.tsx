@@ -1,29 +1,40 @@
-/* Hallmark · macrostructure: Component Playground · genre: modern-minimal · theme: Grid Dark (user override) · enrichment: none · nav: preserved · footer: preserved */
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4 */
-import { useState } from 'react';
-import { 
-  Check, 
-  Copy, 
-  ExternalLink, 
-  FileCode
-} from 'lucide-react';
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, Copy, ExternalLink, FileCode } from 'lucide-react';
+import { AsciiField } from './AsciiField';
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState<'stream' | 'music' | 'channel' | 'livechat' | 'oauth'>('stream');
-  const [copiedCommand, setCopiedCommand] = useState<'add' | 'install' | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
+interface CrateStats {
+  downloads: number;
+  recentDownloads: number;
+  releases: number;
+  version: string;
+}
 
-  const handleCopyCommand = (command: 'add' | 'install') => {
-    navigator.clipboard.writeText(`cargo ${command} innertube-rs`);
-    setCopiedCommand(command);
-    setTimeout(() => setCopiedCommand(null), 2000);
+interface CratesApiResponse {
+  crate?: {
+    downloads?: number;
+    recent_downloads?: number;
+    num_versions?: number;
+    max_stable_version?: string;
+    default_version?: string;
   };
+}
 
-  const codeSnippets = {
-    stream: {
-      file: 'examples/download/download_audio.rs',
-      title: 'Resolve an audio stream',
-      code: `use innertube_rs::{Innertube, FormatFilter, FormatType, QualityPreference};
+const TAB_IDS = ['stream', 'music', 'channel', 'livechat', 'oauth'] as const;
+type TabId = (typeof TAB_IDS)[number];
+
+const TAB_LABELS: Record<TabId, string> = {
+  stream: 'Stream',
+  music: 'Music',
+  channel: 'Channel',
+  livechat: 'Live chat',
+  oauth: 'OAuth2',
+};
+
+const CODE_SNIPPETS: Record<TabId, { file: string; title: string; code: string }> = {
+  stream: {
+    file: 'examples/download/download_audio.rs',
+    title: 'Resolve an audio stream',
+    code: `use innertube_rs::{Innertube, FormatFilter, FormatType, QualityPreference};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -42,12 +53,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Direct HTTPS Stream URL: {}", stream_url);
 
     Ok(())
-}`
-    },
-    music: {
-      file: 'examples/music/get_music_artist.rs',
-      title: 'Read a YouTube Music artist',
-      code: `use innertube_rs::Innertube;
+}`,
+  },
+  music: {
+    file: 'examples/music/get_music_artist.rs',
+    title: 'Read a YouTube Music artist',
+    code: `use innertube_rs::Innertube;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -62,12 +73,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
-}`
-    },
-    channel: {
-      file: 'examples/channel/get_community_posts.rs',
-      title: 'Read channel community posts',
-      code: `use innertube_rs::Innertube;
+}`,
+  },
+  channel: {
+    file: 'examples/channel/get_community_posts.rs',
+    title: 'Read channel community posts',
+    code: `use innertube_rs::Innertube;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -83,12 +94,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
-}`
-    },
-    livechat: {
-      file: 'examples/live/test_live_chat.rs',
-      title: 'Poll live chat messages',
-      code: `use innertube_rs::{Innertube, LiveChatMessage};
+}`,
+  },
+  livechat: {
+    file: 'examples/live/test_live_chat.rs',
+    title: 'Poll live chat messages',
+    code: `use innertube_rs::{Innertube, LiveChatMessage};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -100,19 +111,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         for msg in chat.messages {
             match msg {
                 LiveChatMessage::Text(t) => println!("[{}] {}", t.author_name, t.message),
-                LiveChatMessage::SuperChat(s) => println!("💸 {}: {:?}", s.purchase_amount_text, s.message),
+                LiveChatMessage::SuperChat(s) => println!("SuperChat {}: {:?}", s.purchase_amount_text, s.message),
                 _ => {}
             }
         }
     }
 
     Ok(())
-}`
-    },
-    oauth: {
-      file: 'examples/auth/test_oauth_flow.rs',
-      title: 'Sign in with the OAuth2 device flow',
-      code: `use innertube_rs::Innertube;
+}`,
+  },
+  oauth: {
+    file: 'examples/auth/test_oauth_flow.rs',
+    title: 'Sign in with the OAuth2 device flow',
+    code: `use innertube_rs::Innertube;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -127,467 +138,557 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Access Token: {}", tokens.access_token);
 
     Ok(())
-}`
+}`,
+  },
+};
+
+const KEYWORDS = /\b(use|async|fn|let|await|match|for|in|if|else|Ok|Some|None|Result|Box|dyn)\b/g;
+
+function renderHighlightedLine(line: string, lineIndex: number): ReactNode {
+  const commentPos = line.indexOf('//');
+  const codePart = commentPos >= 0 ? line.slice(0, commentPos) : line;
+  const commentPart = commentPos >= 0 ? line.slice(commentPos) : '';
+
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  KEYWORDS.lastIndex = 0;
+  let match = KEYWORDS.exec(codePart);
+  while (match) {
+    if (match.index > cursor) {
+      parts.push(codePart.slice(cursor, match.index));
     }
+    parts.push(
+      <span key={`kw-${lineIndex}-${match.index}`} className="tok-kw">
+        {match[0]}
+      </span>
+    );
+    cursor = match.index + match[0].length;
+    match = KEYWORDS.exec(codePart);
+  }
+  if (cursor < codePart.length) {
+    parts.push(codePart.slice(cursor));
+  }
+  if (commentPart) {
+    parts.push(
+      <span key={`cm-${lineIndex}`} className="tok-comment">
+        {commentPart}
+      </span>
+    );
+  }
+  return parts;
+}
+
+function renderHighlightedCode(code: string): ReactNode {
+  const lines = code.split('\n');
+  return lines.map((line, i) => (
+    <span key={i}>
+      {renderHighlightedLine(line, i)}
+      {i < lines.length - 1 ? '\n' : ''}
+    </span>
+  ));
+}
+
+const RUNTIME_ROWS = [
+  { label: 'Signature transforms', value: 'Embedded QuickJS' },
+  { label: 'HTTP client', value: 'reqwest + HTTP/2' },
+  { label: 'Async runtime', value: 'Tokio' },
+  { label: 'External sidecars', value: 'None' },
+];
+
+const API_ROWS = [
+  { area: 'Video', ops: 'Metadata + streams', returns: 'Video info + formats', example: 'get_video_info' },
+  { area: 'Discovery', ops: 'Search + suggestions + feeds', returns: 'Search + feed models', example: 'search_with_filters' },
+  { area: 'Music', ops: 'Search + browse + lyrics', returns: 'Music models', example: 'get_music_artist' },
+  { area: 'Community', ops: 'Channels + posts + comments', returns: 'Channel + post models', example: 'get_channel_videos' },
+  { area: 'Playlists', ops: 'Read + create + edit', returns: 'Playlist models', example: 'get_playlist' },
+  { area: 'Live + text', ops: 'Chat + transcripts', returns: 'Messages + timed text', example: 'get_live_chat' },
+  { area: 'Account', ops: 'History + library + actions', returns: 'Feeds + action results', example: 'get_history' },
+];
+
+const OPERATIONS = [
+  {
+    title: 'Stream URL resolution',
+    body: 'Select audio or video formats, resolve ciphered URLs, and apply signature and n-token transforms through embedded QuickJS.',
+    file: 'src/core/player.rs',
+  },
+  {
+    title: 'Discovery endpoints',
+    body: 'Run filtered search, request suggestions, and browse home, trending, hashtag, subscription, channel, and playlist feeds.',
+    file: 'src/endpoints/search.rs + feed.rs',
+  },
+  {
+    title: 'Music endpoints',
+    body: 'Search music, read artist profiles, browse releases and charts, and retrieve synchronized lyrics.',
+    file: 'src/endpoints/music.rs',
+  },
+  {
+    title: 'Channels, comments & live chat',
+    body: 'Read videos, Shorts, posts, polls, comments, replies, live chat messages, and Super Chats through continuation tokens.',
+    file: 'src/endpoints/channel.rs + live_chat.rs',
+  },
+  {
+    title: 'Authenticated reads and writes',
+    body: 'Read history, library, and notifications; rate videos, subscribe, comment, and create or edit playlists.',
+    file: 'src/core/actions.rs',
+  },
+  {
+    title: 'Transcripts & Manifests',
+    body: 'Read timed transcripts, export SRT or WebVTT, and parse DASH MPD and HLS M3U8 manifests.',
+    file: 'src/endpoints/transcript.rs',
+  },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>('stream');
+  const [copiedCommand, setCopiedCommand] = useState<'add' | 'install' | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [fieldPaused, setFieldPaused] = useState(false);
+  const [crateStats, setCrateStats] = useState<CrateStats | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('https://crates.io/api/v1/crates/innertube-rs', {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<CratesApiResponse>) : null))
+      .then((data) => {
+        const crate = data?.crate;
+        if (!crate || typeof crate.downloads !== 'number') return;
+        setCrateStats({
+          downloads: crate.downloads,
+          recentDownloads: typeof crate.recent_downloads === 'number' ? crate.recent_downloads : 0,
+          releases: typeof crate.num_versions === 'number' ? crate.num_versions : 0,
+          version: crate.max_stable_version || crate.default_version || '0.12.1',
+        });
+      })
+      .catch(() => {
+        // Keep static fallback when offline or blocked
+      });
+    return () => controller.abort();
+  }, []);
+
+  const versionLabel = crateStats?.version ?? '0.12.1';
+
+  const handleCopyCommand = (command: 'add' | 'install') => {
+    navigator.clipboard.writeText(`cargo ${command} innertube-rs`);
+    setCopiedCommand(command);
+    setTimeout(() => setCopiedCommand(null), 2000);
   };
 
   const handleCopyCode = () => {
-    navigator.clipboard.writeText(codeSnippets[activeTab].code);
+    navigator.clipboard.writeText(CODE_SNIPPETS[activeTab].code);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const nextIndex =
+      e.key === 'ArrowRight'
+        ? (index + 1) % TAB_IDS.length
+        : (index - 1 + TAB_IDS.length) % TAB_IDS.length;
+    setActiveTab(TAB_IDS[nextIndex]);
+  };
+
   return (
-    <div className="min-h-screen bg-[var(--color-paper)] text-[var(--color-ink)] flex flex-col justify-between selection:bg-[var(--color-accent)] selection:text-[var(--color-accent-ink)]">
-      
-      {/* Header */}
-      <header className="border-b border-[var(--color-rule)] bg-[var(--color-paper)] sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
-          
-          {/* Brand Wordmark */}
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-sm font-semibold tracking-tight text-[var(--color-ink)] whitespace-nowrap">
+    <div>
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+
+      <header className="slab-nav">
+        <div className="container slab-nav__inner">
+          <div className="slab-brand">
+            <a href="#main" className="slab-wordmark">
               / innertube-rs
-            </span>
-            <span className="hidden sm:inline font-mono text-[11px] text-[var(--color-ink-faint)] uppercase tracking-wider">
-              v0.12.1
-            </span>
-
-            {/* Install Button */}
-            <button 
-              onClick={() => handleCopyCommand('add')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-medium border border-[var(--color-ink)] hover:bg-[var(--color-ink)] hover:text-[var(--color-on-strong)] transition-colors"
-            >
-              {copiedCommand === 'add' ? 'COPIED' : 'COPY CMD'}
-            </button>
-
-            {/* Crates.io Pill */}
-            <a 
-              href="https://crates.io/crates/innertube-rs"
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-mono font-medium bg-[var(--color-ink)] text-[var(--color-on-strong)]"
-            >
-              <span>CRATES.IO</span>
             </a>
+            <span className="slab-version">v{versionLabel}</span>
           </div>
 
-          {/* Right header navigation */}
-          <div className="flex items-center gap-3 sm:gap-4 font-mono text-xs">
-            <a 
-              href="https://docs.rs/innertube-rs" 
-              target="_blank" 
+          <nav className="slab-links" aria-label="Primary">
+            <button
+              type="button"
+              onClick={() => handleCopyCommand('add')}
+              className="key key--quiet slab-nav-copy"
+            >
+              {copiedCommand === 'add' ? 'Copied' : 'Copy cargo add'}
+            </button>
+            <a
+              href="https://crates.io/crates/innertube-rs"
+              target="_blank"
               rel="noopener noreferrer"
-              className="text-[var(--color-ink-muted)] hover:text-[var(--color-ink)] flex items-center gap-1 transition-colors"
+              className="slab-link slab-nav-crates"
+            >
+              crates.io
+            </a>
+            <a
+              href="https://docs.rs/innertube-rs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="slab-link inline-flex items-center gap-1"
             >
               <span>docs.rs</span>
-              <ExternalLink className="w-3 h-3 text-[var(--color-ink-faint)]" />
+              <ExternalLink size={16} aria-hidden="true" />
             </a>
-
-            <a 
-              href="https://github.com/caya8205-2/innertube-rs" 
-              target="_blank" 
+            <a
+              href="https://deepwiki.com/caya8205-2/innertube-rs"
+              target="_blank"
               rel="noopener noreferrer"
-              className="text-[var(--color-ink-muted)] hover:text-[var(--color-ink)] transition-colors"
+              className="slab-link"
             >
-              github
+              DeepWiki
             </a>
-          </div>
-
+            <a
+              href="https://github.com/caya8205-2/innertube-rs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="slab-link"
+            >
+              GitHub
+            </a>
+          </nav>
         </div>
       </header>
 
-      {/* Main content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 w-full flex-grow">
-        
-        {/* Hero */}
-        <section className="mb-16">
-          
-          {/* Category Tag */}
-          <div className="flex items-center gap-2 mb-6">
-            <span className="w-2.5 h-2.5 bg-[var(--color-accent)] inline-block"></span>
-            <span className="font-mono text-xs uppercase tracking-widest text-[var(--color-ink-muted)] font-semibold">
-              STREAMS · SEARCH · MUSIC · FEEDS · PLAYLISTS · COMMUNITY · ACCOUNT
-            </span>
+      <main id="main">
+        <section className="hero-counter">
+          <div className="hero-field-layer">
+            <AsciiField paused={fieldPaused} desktopSplit />
           </div>
+          <div className="hero-field-scrim" aria-hidden="true" />
 
-          {/* Display heading */}
-          <h1 className="font-display text-4xl sm:text-6xl lg:text-7xl font-bold text-[var(--color-ink)] tracking-tight leading-[1.05] max-w-5xl mb-8">
-            a Rust client for YouTube’s InnerTube API.
-          </h1>
-
-          {/* Subtext */}
-          <p className="text-base sm:text-xl text-[var(--color-ink-muted)] max-w-3xl leading-relaxed mb-10 font-normal">
-            Read videos, feeds, channels, playlists, comments, live chat, transcripts, and YouTube Music. Resolve streams, search, authenticate, and perform account actions from Rust—without a Node.js or Python process.
-          </p>
-
-          {/* Cargo commands */}
-          <div className="max-w-xl bg-[var(--color-surface)] border border-[var(--color-rule)] divide-y divide-[var(--color-rule)] font-mono text-xs shadow-xs">
-            <div className="p-3 flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5 text-[var(--color-ink)] overflow-hidden">
-                <span className="text-[var(--color-accent)] font-bold select-none">$</span>
-                <span className="select-all font-semibold whitespace-nowrap">cargo add innertube-rs</span>
-              </div>
-              <button
-                onClick={() => handleCopyCommand('add')}
-                aria-label="Copy library dependency command"
-                className="shrink-0 px-3 py-1 bg-[var(--color-paper)] hover:bg-[var(--color-ink)] hover:text-[var(--color-on-strong)] border border-[var(--color-rule)] text-[var(--color-ink)] text-[11px] transition-colors"
-              >
-                {copiedCommand === 'add' ? 'COPIED' : 'COPY'}
-              </button>
-            </div>
-            <div className="p-3 flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5 text-[var(--color-ink)] overflow-hidden">
-                <span className="text-[var(--color-accent)] font-bold select-none">$</span>
-                <span className="select-all font-semibold whitespace-nowrap">cargo install innertube-rs</span>
-              </div>
-              <button
-                onClick={() => handleCopyCommand('install')}
-                aria-label="Copy binary install command"
-                className="shrink-0 px-3 py-1 bg-[var(--color-paper)] hover:bg-[var(--color-ink)] hover:text-[var(--color-on-strong)] border border-[var(--color-rule)] text-[var(--color-ink)] text-[11px] transition-colors"
-              >
-                {copiedCommand === 'install' ? 'COPIED' : 'COPY'}
-              </button>
-            </div>
-          </div>
-
-        </section>
-
-        {/* Runtime and API coverage */}
-        <section className="mb-16 border-t border-[var(--color-rule)] pt-8">
-          
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            
-            {/* Runtime model */}
-            <div className="lg:col-span-5">
-              <div className="font-mono text-xs font-semibold text-[var(--color-ink-faint)] uppercase tracking-wider mb-4">
-                RUNTIME MODEL
-              </div>
-              <p className="text-xs text-[var(--color-ink-muted)] mb-6 leading-relaxed">
-                One Rust process handles HTTP requests, response parsing, and player-script transforms.
+          <div className="container hero-grid">
+            <div className="hero-copy">
+              <h1>Rust client for YouTube’s InnerTube API.</h1>
+              <p className="lead">
+                Resolve YouTube streams, music, feeds, live chat, and OAuth2 in native Rust.
               </p>
 
-              <div className="border border-[var(--color-rule)] bg-[var(--color-surface)] divide-y divide-[var(--color-rule)] font-mono text-xs">
-                
-                <div className="p-3.5 flex justify-between items-center bg-[var(--color-surface-subtle)]">
-                  <span className="text-[var(--color-ink-faint)]">COMPONENT</span>
-                  <span className="text-[var(--color-ink)] font-bold">IMPLEMENTATION</span>
+              <div className="cut counter-box">
+                <div className="counter-row">
+                  <div className="counter-cmd">
+                    <span className="counter-prompt" aria-hidden="true">$</span>
+                    <code className="select-all">cargo add innertube-rs</code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCommand('add')}
+                    aria-label="Copy library dependency command"
+                    className="key key--primary"
+                  >
+                    {copiedCommand === 'add' ? 'Copied' : 'Copy'}
+                  </button>
                 </div>
 
-                <div className="p-3.5 flex justify-between items-center">
-                  <span className="text-[var(--color-ink-muted)]">Signature transforms</span>
-                  <span className="text-[var(--color-accent)] font-bold">Embedded QuickJS</span>
+                <div className="counter-row">
+                  <div className="counter-cmd">
+                    <span className="counter-prompt" aria-hidden="true">$</span>
+                    <code className="select-all">cargo install innertube-rs</code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCommand('install')}
+                    aria-label="Copy binary install command"
+                    className="key key--quiet"
+                  >
+                    {copiedCommand === 'install' ? 'Copied' : 'Copy'}
+                  </button>
                 </div>
-
-                <div className="p-3.5 flex justify-between items-center">
-                  <span className="text-[var(--color-ink-muted)]">HTTP client</span>
-                  <span className="text-[var(--color-accent)] font-bold">reqwest + HTTP/2</span>
-                </div>
-
-                <div className="p-3.5 flex justify-between items-center">
-                  <span className="text-[var(--color-ink-muted)]">Async runtime</span>
-                  <span className="text-[var(--color-ink)] font-bold">Tokio</span>
-                </div>
-
-                <div className="p-3.5 flex justify-between items-center">
-                  <span className="text-[var(--color-ink-muted)]">External sidecars</span>
-                  <span className="text-[var(--color-ink)] font-bold">None</span>
-                </div>
-
               </div>
+
+              <p className="hero-note">
+                No Node.js or Python subprocess. MIT licensed.
+                {crateStats ? (
+                  <>
+                    {' '}
+                    <span className="num">{crateStats.downloads.toLocaleString('en-US')}</span> downloads on crates.io.
+                  </>
+                ) : null}
+              </p>
             </div>
 
-            {/* API coverage */}
-            <div className="lg:col-span-7">
-              <div className="font-mono text-xs font-semibold text-[var(--color-ink-faint)] uppercase tracking-wider mb-4">
-                API COVERAGE
+            <div className="hero-field-meta">
+              <div className="field-mobile-box cut">
+                <AsciiField paused={fieldPaused} desktopSplit={false} />
               </div>
-              
-              <div className="border border-[var(--color-rule)] bg-[var(--color-surface)] overflow-x-auto">
-                <table className="w-full text-left font-mono text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-[var(--color-rule)] bg-[var(--color-surface-subtle)] text-[var(--color-ink-faint)]">
-                      <th className="p-3.5">AREA</th>
-                      <th className="p-3.5 font-bold text-[var(--color-accent)]">OPERATIONS</th>
-                      <th className="p-3.5">RETURNS</th>
-                      <th className="p-3.5">EXAMPLE</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-rule)] text-[var(--color-ink-muted)]">
-                    <tr>
-                      <td className="p-3.5 font-semibold text-[var(--color-ink)]">Video</td>
-                      <td className="p-3.5 text-[var(--color-accent)] font-bold">Metadata + streams</td>
-                      <td className="p-3.5">Video info + formats</td>
-                      <td className="p-3.5 text-[var(--color-ink-faint)]">get_video_info</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-semibold text-[var(--color-ink)]">Discovery</td>
-                      <td className="p-3.5 text-[var(--color-accent)] font-bold">Search + suggestions + feeds</td>
-                      <td className="p-3.5">Search + feed models</td>
-                      <td className="p-3.5 text-[var(--color-ink-faint)]">search_with_filters</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-semibold text-[var(--color-ink)]">Music</td>
-                      <td className="p-3.5 text-[var(--color-accent)] font-bold">Search + browse + lyrics</td>
-                      <td className="p-3.5">Music models</td>
-                      <td className="p-3.5 text-[var(--color-ink-faint)]">get_music_artist</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-semibold text-[var(--color-ink)]">Community</td>
-                      <td className="p-3.5 text-[var(--color-accent)] font-bold">Channels + posts + comments</td>
-                      <td className="p-3.5">Channel + post models</td>
-                      <td className="p-3.5 text-[var(--color-ink-faint)]">get_channel_videos</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-semibold text-[var(--color-ink)]">Playlists</td>
-                      <td className="p-3.5 text-[var(--color-accent)] font-bold">Read + create + edit</td>
-                      <td className="p-3.5">Playlist models</td>
-                      <td className="p-3.5 text-[var(--color-ink-faint)]">get_playlist</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-semibold text-[var(--color-ink)]">Live + text</td>
-                      <td className="p-3.5 text-[var(--color-accent)] font-bold">Chat + transcripts</td>
-                      <td className="p-3.5">Messages + timed text</td>
-                      <td className="p-3.5 text-[var(--color-ink-faint)]">get_live_chat</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-semibold text-[var(--color-ink)]">Account</td>
-                      <td className="p-3.5 text-[var(--color-accent)] font-bold">History + library + actions</td>
-                      <td className="p-3.5">Feeds + action results</td>
-                      <td className="p-3.5 text-[var(--color-ink-faint)]">get_history</td>
-                    </tr>
-                  </tbody>
-                </table>
+
+              <div className="field-caption-bar cut--sm">
+                <code className="field-caption-code">/youtubei/v1 + QuickJS to Rust</code>
+                <button
+                  type="button"
+                  className="field-toggle"
+                  onClick={() => setFieldPaused((prev) => !prev)}
+                >
+                  {fieldPaused ? 'Play field' : 'Pause field'}
+                </button>
               </div>
             </div>
-
           </div>
-
         </section>
 
-        {/* Working examples */}
-        <section className="mb-16 border-t border-[var(--color-rule)] pt-8">
-          
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-            <div>
-              <div className="font-mono text-xs font-semibold text-[var(--color-ink-faint)] uppercase tracking-wider mb-1">
-                WORKING EXAMPLES
+        <section className="section-workbench">
+          <div className="container">
+            <div className="workbench-head">
+              <div className="workbench-head__copy">
+                <h2>Start with the Rust client</h2>
+                <p className="lead">{CODE_SNIPPETS[activeTab].title}</p>
               </div>
-              <h2 className="font-display text-2xl font-bold text-[var(--color-ink)]">
-                Start with the Rust client
-              </h2>
+
+              <div className="workbench-tabs-wrap">
+                <div className="key-tray" role="tablist" aria-label="Working examples">
+                  {TAB_IDS.map((tab, index) => (
+                    <button
+                      key={tab}
+                      id={`tab-${tab}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === tab}
+                      aria-controls="workbench-panel"
+                      tabIndex={activeTab === tab ? 0 : -1}
+                      onClick={() => setActiveTab(tab)}
+                      onKeyDown={(e) => handleTabKeyDown(e, index)}
+                      className="key-tab"
+                    >
+                      {TAB_LABELS[tab]}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            {/* Tab Switches */}
-            <div className="flex flex-wrap items-center gap-1 font-mono text-xs bg-[var(--color-surface)] border border-[var(--color-rule)] p-1 shadow-xs">
-              {(['stream', 'music', 'channel', 'livechat', 'oauth'] as const).map((tab) => (
+            <div
+              id="workbench-panel"
+              role="tabpanel"
+              aria-labelledby={`tab-${activeTab}`}
+              className="cut graphite-showcase"
+            >
+              <div className="graphite-showcase__bar">
+                <div className="graphite-showcase__meta">
+                  <FileCode size={16} className="graphite-showcase__icon" aria-hidden="true" />
+                  <code className="graphite-showcase__file" title={CODE_SNIPPETS[activeTab].file}>
+                    {CODE_SNIPPETS[activeTab].file}
+                  </code>
+                </div>
+
                 <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={`px-3 py-1 transition-colors ${
-                    activeTab === tab 
-                      ? 'bg-[var(--color-ink)] text-[var(--color-on-strong)] font-bold'
-                      : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'
-                  }`}
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="key key--graphite"
                 >
-                  {tab.toUpperCase()}
+                  {copiedCode ? (
+                    <>
+                      <Check size={16} aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={16} aria-hidden="true" />
+                      <span>Copy code</span>
+                    </>
+                  )}
                 </button>
+              </div>
+
+              <pre className="graphite-showcase__pre">
+                <code>{renderHighlightedCode(CODE_SNIPPETS[activeTab].code)}</code>
+              </pre>
+            </div>
+          </div>
+        </section>
+
+        <section className="section-runtime">
+          <div className="container runtime-grid">
+            <div className="runtime-head">
+              <h2>Runtime model</h2>
+              <p className="lead">
+                One Rust process handles HTTP requests, response parsing, and player-script transforms.
+              </p>
+            </div>
+
+            <dl className="runtime-list">
+              {RUNTIME_ROWS.map((row) => (
+                <div key={row.label} className="runtime-row">
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+
+        <section className="section-coverage">
+          <div className="container">
+            <div className="section-head">
+              <h2>API coverage</h2>
+              <p className="lead">Seven endpoint groups returning typed Rust models.</p>
+            </div>
+
+            <table className="api-table">
+              <thead>
+                <tr>
+                  <th scope="col">Area</th>
+                  <th scope="col">Operations</th>
+                  <th scope="col">Returns</th>
+                  <th scope="col">Example</th>
+                </tr>
+              </thead>
+              <tbody>
+                {API_ROWS.map((row) => (
+                  <tr key={row.area}>
+                    <td data-label="Area">{row.area}</td>
+                    <td data-label="Operations" className="api-table__op">
+                      {row.ops}
+                    </td>
+                    <td data-label="Returns">{row.returns}</td>
+                    <td data-label="Example" className="api-table__code">
+                      <code>{row.example}</code>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="section-operations">
+          <div className="container">
+            <div className="section-head">
+              <h2>Supported operations</h2>
+              <p className="lead">Six endpoint and player modules compiled into one crate.</p>
+            </div>
+
+            <div className="ops-index">
+              {OPERATIONS.map((op) => (
+                <article key={op.title} className="ops-item">
+                  <div className="ops-item__body">
+                    <h3>{op.title}</h3>
+                    <p>{op.body}</p>
+                  </div>
+                  <code className="ops-item__ref">{op.file}</code>
+                </article>
               ))}
             </div>
           </div>
+        </section>
 
-          {/* Code Window Container */}
-          <div className="border border-[var(--color-rule)] bg-[var(--color-surface)] shadow-xs">
-            
-            <div className="border-b border-[var(--color-rule)] px-3 sm:px-4 py-2.5 bg-[var(--color-surface-subtle)] flex min-w-0 items-center justify-between gap-3 font-mono text-xs text-[var(--color-ink-muted)]">
-              <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                <FileCode className="w-3.5 h-3.5 shrink-0 text-[var(--color-accent)]" />
-                <span
-                  className="block min-w-0 truncate font-semibold text-[var(--color-ink)]"
-                  title={codeSnippets[activeTab].file}
+        <section className="section-close">
+          <div className="container close-grid">
+            <div className="close-head">
+              <h2>Add innertube-rs to Cargo</h2>
+              <p className="lead">Library crate or standalone CLI binary from crates.io.</p>
+              {crateStats ? (
+                <dl className="crate-stats">
+                  <div>
+                    <dt>Total downloads</dt>
+                    <dd className="num">{crateStats.downloads.toLocaleString('en-US')}</dd>
+                  </div>
+                  <div>
+                    <dt>Last 90 days</dt>
+                    <dd className="num">{crateStats.recentDownloads.toLocaleString('en-US')}</dd>
+                  </div>
+                  <div>
+                    <dt>Releases</dt>
+                    <dd className="num">{crateStats.releases.toLocaleString('en-US')}</dd>
+                  </div>
+                </dl>
+              ) : null}
+            </div>
+
+            <div className="close-action">
+              <div className="cut counter-box close-cmd-box">
+                <div className="counter-row">
+                  <div className="counter-cmd">
+                    <span className="counter-prompt" aria-hidden="true">$</span>
+                    <code className="select-all">cargo add innertube-rs</code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCommand('add')}
+                    aria-label="Copy cargo add command"
+                    className="key key--quiet"
+                  >
+                    {copiedCommand === 'add' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="close-links">
+                <a
+                  href="https://docs.rs/innertube-rs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="slab-link inline-flex items-center gap-1"
                 >
-                  {codeSnippets[activeTab].file}
-                </span>
+                  <span>Read docs.rs</span>
+                  <ExternalLink size={16} aria-hidden="true" />
+                </a>
+                <a
+                  href="https://deepwiki.com/caya8205-2/innertube-rs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="slab-link"
+                >
+                  DeepWiki
+                </a>
+                <a
+                  href="https://github.com/caya8205-2/innertube-rs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="slab-link"
+                >
+                  Source on GitHub
+                </a>
               </div>
-              <button
-                onClick={handleCopyCode}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 border border-[var(--color-rule)] bg-[var(--color-surface)] hover:bg-[var(--color-ink)] hover:text-[var(--color-on-strong)] transition-colors text-[11px]"
-              >
-                {copiedCode ? (
-                  <>
-                    <Check className="w-3 h-3 text-[var(--color-success)]" />
-                    <span className="text-[var(--color-success)]">COPIED</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3 h-3" />
-                    <span>COPY CODE</span>
-                  </>
-                )}
-              </button>
             </div>
-
-            <div className="p-6 overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-[var(--color-ink)] bg-[var(--color-surface)]">
-              <pre><code>{codeSnippets[activeTab].code}</code></pre>
-            </div>
-
           </div>
-
         </section>
-
-        {/* Supported operations */}
-        <section className="border-t border-[var(--color-rule)] pt-8">
-          
-          <div className="font-mono text-xs font-semibold text-[var(--color-ink-faint)] uppercase tracking-wider mb-6">
-            SUPPORTED OPERATIONS
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border border-[var(--color-rule)] divide-y md:divide-y-0 md:divide-x divide-[var(--color-rule)] bg-[var(--color-surface)]">
-            
-            {/* Capability 1 */}
-            <div className="p-6 flex flex-col justify-between">
-              <div>
-                <div className="font-mono text-xs text-[var(--color-accent)] font-bold mb-3">
-                  STREAMS & SIGNATURES
-                </div>
-                <h3 className="font-display text-lg font-bold text-[var(--color-ink)] mb-2">
-                  Stream URL resolution
-                </h3>
-                <p className="text-xs text-[var(--color-ink-muted)] leading-relaxed">
-                  Select audio or video formats, resolve ciphered URLs, and apply signature and n-token transforms through embedded QuickJS.
-                </p>
-              </div>
-              <div className="mt-6 pt-4 border-t border-[var(--color-rule)] font-mono text-[11px] text-[var(--color-ink-faint)]">
-                REF: <code>src/core/player.rs</code>
-              </div>
-            </div>
-
-            {/* Capability 2 */}
-            <div className="p-6 flex flex-col justify-between">
-              <div>
-                <div className="font-mono text-xs text-[var(--color-accent)] font-bold mb-3">
-                  SEARCH & FEEDS
-                </div>
-                <h3 className="font-display text-lg font-bold text-[var(--color-ink)] mb-2">
-                  Discovery endpoints
-                </h3>
-                <p className="text-xs text-[var(--color-ink-muted)] leading-relaxed">
-                  Run filtered search, request suggestions, and browse home, trending, hashtag, subscription, channel, and playlist feeds.
-                </p>
-              </div>
-              <div className="mt-6 pt-4 border-t border-[var(--color-rule)] font-mono text-[11px] text-[var(--color-ink-faint)]">
-                REF: <code>src/endpoints/search.rs + feed.rs</code>
-              </div>
-            </div>
-
-            {/* Capability 3 */}
-            <div className="p-6 flex flex-col justify-between">
-              <div>
-                <div className="font-mono text-xs text-[var(--color-accent)] font-bold mb-3">
-                  YOUTUBE MUSIC
-                </div>
-                <h3 className="font-display text-lg font-bold text-[var(--color-ink)] mb-2">
-                  Music endpoints
-                </h3>
-                <p className="text-xs text-[var(--color-ink-muted)] leading-relaxed">
-                  Search music, read artist profiles, browse releases and charts, and retrieve synchronized lyrics.
-                </p>
-              </div>
-              <div className="mt-6 pt-4 border-t border-[var(--color-rule)] font-mono text-[11px] text-[var(--color-ink-faint)]">
-                REF: <code>src/endpoints/music.rs</code>
-              </div>
-            </div>
-
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-x border-b border-[var(--color-rule)] divide-y md:divide-y-0 md:divide-x divide-[var(--color-rule)] bg-[var(--color-surface)]">
-            
-            {/* Capability 4 */}
-            <div className="p-6 flex flex-col justify-between">
-              <div>
-                <div className="font-mono text-xs text-[var(--color-accent)] font-bold mb-3">
-                  CHANNELS & COMMUNITY
-                </div>
-                <h3 className="font-display text-lg font-bold text-[var(--color-ink)] mb-2">
-                  Channels, comments & live chat
-                </h3>
-                <p className="text-xs text-[var(--color-ink-muted)] leading-relaxed">
-                  Read videos, Shorts, posts, polls, comments, replies, live chat messages, and Super Chats through continuation tokens.
-                </p>
-              </div>
-              <div className="mt-6 pt-4 border-t border-[var(--color-rule)] font-mono text-[11px] text-[var(--color-ink-faint)]">
-                REF: <code>src/endpoints/channel.rs + live_chat.rs</code>
-              </div>
-            </div>
-
-            {/* Capability 5 */}
-            <div className="p-6 flex flex-col justify-between">
-              <div>
-                <div className="font-mono text-xs text-[var(--color-accent)] font-bold mb-3">
-                  ACCOUNT & ACTIONS
-                </div>
-                <h3 className="font-display text-lg font-bold text-[var(--color-ink)] mb-2">
-                  Authenticated reads and writes
-                </h3>
-                <p className="text-xs text-[var(--color-ink-muted)] leading-relaxed">
-                  Read history, library, and notifications; rate videos, subscribe, comment, and create or edit playlists.
-                </p>
-              </div>
-              <div className="mt-6 pt-4 border-t border-[var(--color-rule)] font-mono text-[11px] text-[var(--color-ink-faint)]">
-                REF: <code>src/core/actions.rs</code>
-              </div>
-            </div>
-
-            {/* Capability 6 */}
-            <div className="p-6 flex flex-col justify-between">
-              <div>
-                <div className="font-mono text-xs text-[var(--color-accent)] font-bold mb-3">
-                  TRANSCRIPTS & MANIFESTS
-                </div>
-                <h3 className="font-display text-lg font-bold text-[var(--color-ink)] mb-2">
-                  Transcripts & Manifests
-                </h3>
-                <p className="text-xs text-[var(--color-ink-muted)] leading-relaxed">
-                  Read timed transcripts, export SRT or WebVTT, and parse DASH MPD and HLS M3U8 manifests.
-                </p>
-              </div>
-              <div className="mt-6 pt-4 border-t border-[var(--color-rule)] font-mono text-[11px] text-[var(--color-ink-faint)]">
-                REF: <code>src/endpoints/transcript.rs</code>
-              </div>
-            </div>
-
-          </div>
-
-        </section>
-
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-[var(--color-rule)] bg-[var(--color-paper)] py-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-xs text-[var(--color-ink-faint)]">
-          
-          <div className="flex items-center gap-2 text-[var(--color-ink)]">
-            <span className="w-2 h-2 bg-[var(--color-accent)] inline-block"></span>
-            <span className="font-bold tracking-tight">/ innertube-rs</span>
-            <span className="text-[var(--color-ink-faint)]">·</span>
-            <span className="text-[var(--color-ink-muted)]">MIT LICENSE</span>
+      <footer className="colophon-footer">
+        <div className="container colophon-footer__inner">
+          <div className="colophon-meta">
+            <span className="colophon-wordmark">/ innertube-rs</span>
+            <span>v{versionLabel}</span>
+            <span>MIT License</span>
           </div>
 
-          <div className="flex items-center gap-6">
-            <a href="https://crates.io/crates/innertube-rs" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-ink)] transition-colors">
-              CRATES.IO
+          <div className="colophon-links">
+            <a
+              href="https://crates.io/crates/innertube-rs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="slab-link"
+            >
+              crates.io
             </a>
-            <a href="https://docs.rs/innertube-rs" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-ink)] transition-colors">
-              DOCS.RS
+            <a
+              href="https://docs.rs/innertube-rs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="slab-link"
+            >
+              docs.rs
             </a>
-            <a href="https://github.com/caya8205-2/innertube-rs" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-ink)] transition-colors">
-              GITHUB
+            <a
+              href="https://deepwiki.com/caya8205-2/innertube-rs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="slab-link"
+            >
+              DeepWiki
+            </a>
+            <a
+              href="https://github.com/caya8205-2/innertube-rs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="slab-link"
+            >
+              GitHub
             </a>
           </div>
-
         </div>
       </footer>
-
     </div>
   );
 }
