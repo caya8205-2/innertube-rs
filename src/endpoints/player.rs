@@ -7,6 +7,21 @@ use crate::models::video::{GetVideoInfoOptions, PlayerResponse};
 use crate::utils::decipher::PlayerDecipherer;
 use serde_json::json;
 
+fn has_playable_streams(player_response: &PlayerResponse) -> bool {
+    player_response.playability_status.status == "OK"
+        && player_response.streaming_data.as_ref().is_some_and(|sd| {
+            let has_adaptive = !sd.adaptive_formats.is_empty()
+                && sd.adaptive_formats.iter().any(|f| {
+                    f.url.is_some() || f.signature_cipher.is_some() || f.cipher.is_some()
+                });
+            let has_prog = !sd.formats.is_empty()
+                && sd.formats.iter().any(|f| {
+                    f.url.is_some() || f.signature_cipher.is_some() || f.cipher.is_some()
+                });
+            has_adaptive || has_prog
+        })
+}
+
 fn should_try_player_fallback(
     player_response: &PlayerResponse,
     options: Option<&GetVideoInfoOptions>,
@@ -87,17 +102,26 @@ pub async fn fetch_player_response_with_options(
     if needs_fallback {
         let mut android_prog_formats = Vec::new();
 
-        // 1. Prioritize ANDROID_VR client (bypasses bot-guard / LOGIN_REQUIRED restrictions without PO-Token)
-        if let Ok(vr_response) = fetch_player_response_android_vr(session, video_id).await {
-            if let Some(ref sd) = vr_response.streaming_data {
-                android_prog_formats = sd.formats.clone();
-            }
-            if vr_response.playability_status.status == "OK" {
-                player_response = vr_response;
+        // 1. Prioritize VISIONOS client (unblocked adaptive formats without PO-Token / 403)
+        if let Ok(visionos_response) = fetch_player_response_visionos(session, video_id).await {
+            if has_playable_streams(&visionos_response) {
+                player_response = visionos_response;
             }
         }
 
-        // 2. Fallback to standard ANDROID client if ANDROID_VR didn't succeed
+        // 2. Fallback to ANDROID_VR client if VISIONOS didn't yield playable streams
+        if !has_playable_streams(&player_response) {
+            if let Ok(vr_response) = fetch_player_response_android_vr(session, video_id).await {
+                if let Some(ref sd) = vr_response.streaming_data {
+                    android_prog_formats = sd.formats.clone();
+                }
+                if vr_response.playability_status.status == "OK" {
+                    player_response = vr_response;
+                }
+            }
+        }
+
+        // 3. Fallback to standard ANDROID client if still not OK
         if player_response.playability_status.status != "OK" {
             if let Ok(android_response) = fetch_player_response_android(session, video_id).await {
                 if let Some(ref sd) = android_response.streaming_data {
@@ -111,68 +135,30 @@ pub async fn fetch_player_response_with_options(
             }
         }
 
-        // 3. Fetch iOS client for high-res direct adaptive formats (1080p, 720p, 480p, AAC audio)
-        if let Ok(ios_response) = fetch_player_response_ios(session, video_id).await {
-            if ios_response.playability_status.status == "OK" {
-                let mut final_ios = ios_response;
-                if let Some(ref mut ios_sd) = final_ios.streaming_data {
-                    if !android_prog_formats.is_empty() {
-                        ios_sd.formats = android_prog_formats.clone();
-                    }
-                }
-                player_response = final_ios;
-            } else if let Some(ios_streaming) = ios_response.streaming_data {
-                if let Some(ref mut sd) = player_response.streaming_data {
-                    sd.adaptive_formats = ios_streaming.adaptive_formats;
-                    if !android_prog_formats.is_empty() {
-                        sd.formats = android_prog_formats.clone();
-                    }
-                }
-            }
-        }
-
-        // 4. Secondary check: if still unplayable or missing formats, re-attempt ANDROID_VR
-        let still_needs_vr = player_response.playability_status.status != "OK"
-            || player_response.streaming_data.as_ref().is_none_or(|sd| {
-                sd.adaptive_formats.is_empty()
-                    || sd.adaptive_formats.iter().all(|f| {
-                        f.url.is_none() && f.signature_cipher.is_none() && f.cipher.is_none()
-                    })
-            });
-
-        if still_needs_vr {
-            if let Ok(vr_response) = fetch_player_response_android_vr(session, video_id).await {
-                if vr_response.playability_status.status == "OK" {
-                    let mut final_vr = vr_response;
-                    if let Some(ref mut vr_sd) = final_vr.streaming_data {
+        // 4. Fallback to iOS client only if previous clients didn't yield playable streams
+        if !has_playable_streams(&player_response) {
+            if let Ok(ios_response) = fetch_player_response_ios(session, video_id).await {
+                if ios_response.playability_status.status == "OK" {
+                    let mut final_ios = ios_response;
+                    if let Some(ref mut ios_sd) = final_ios.streaming_data {
                         if !android_prog_formats.is_empty() {
-                            vr_sd.formats = android_prog_formats.clone();
+                            ios_sd.formats = android_prog_formats.clone();
                         }
                     }
-                    player_response = final_vr;
-                } else if let Some(vr_streaming) = vr_response.streaming_data {
+                    player_response = final_ios;
+                } else if let Some(ios_streaming) = ios_response.streaming_data {
                     if let Some(ref mut sd) = player_response.streaming_data {
-                        sd.adaptive_formats = vr_streaming.adaptive_formats;
+                        sd.adaptive_formats = ios_streaming.adaptive_formats;
                         if !android_prog_formats.is_empty() {
                             sd.formats = android_prog_formats.clone();
                         }
-                    } else {
-                        player_response.streaming_data = Some(vr_streaming);
                     }
                 }
             }
         }
 
         // 5. Fallback to MWEB if still needed
-        let still_needs_mweb = player_response.playability_status.status != "OK"
-            || player_response.streaming_data.as_ref().is_none_or(|sd| {
-                sd.adaptive_formats.is_empty()
-                    || sd.adaptive_formats.iter().all(|f| {
-                        f.url.is_none() && f.signature_cipher.is_none() && f.cipher.is_none()
-                    })
-            });
-
-        if still_needs_mweb {
+        if !has_playable_streams(&player_response) {
             if let Ok(mweb_response) =
                 fetch_player_response_mweb(session, video_id, signature_timestamp).await
             {
@@ -268,6 +254,14 @@ async fn fetch_player_response_android_vr(
     video_id: &str,
 ) -> Result<PlayerResponse> {
     fetch_player_response_as_client(session, "ANDROID_VR", video_id, None).await
+}
+
+/// Fallback player fetch using VISIONOS client to get unblocked direct adaptive stream URLs.
+async fn fetch_player_response_visionos(
+    session: &Session,
+    video_id: &str,
+) -> Result<PlayerResponse> {
+    fetch_player_response_as_client(session, "VISIONOS", video_id, None).await
 }
 
 /// Fallback player fetch using iOS client to get direct stream URLs for all adaptive formats.

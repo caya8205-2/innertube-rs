@@ -3,6 +3,7 @@ use serde::Serialize;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 use innertube_rs::models::format::{FormatFilter, FormatType, QualityPreference, StreamingFormat};
+use innertube_rs::models::video::{GetVideoInfoOptions, PlayerResponse};
 use innertube_rs::Innertube;
 
 #[derive(Serialize)]
@@ -28,15 +29,16 @@ struct StreamFormatOutput {
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() < 3 && (args.len() < 2 || (args.len() >= 2 && args[1] != "help" && args[1] != "--help")) {
+    let is_help = args.len() >= 2 && matches!(args[1].as_str(), "help" | "--help" | "-h");
+    if is_help || args.len() < 3 {
         eprintln!("Usage: innertube <command> <query_or_id_or_url> [options]");
         eprintln!("Commands:");
-        eprintln!("  info <id>                                      Output video metadata as JSON");
-        eprintln!("  stream <id> [--format <ext>] [--quality <q>]   Output resolved stream URLs as JSON");
+        eprintln!("  info <id> [--client <name>]                    Output video metadata as JSON");
+        eprintln!("  stream <id> [--format <ext>] [--quality <q>] [--client <name>]");
         eprintln!("  search <query> [--limit <n>]                   Output search results as JSON");
         eprintln!("  playlist <id_or_url> [--limit <n>]             Output playlist details and tracks as JSON");
-        eprintln!("  download <id> [--output-audio <p>] [--output-video <p>] [--format <ext>]");
-        exit(1);
+        eprintln!("  download <id> [--output-audio <p>] [--output-video <p>] [--format <ext>] [--client <name>]");
+        exit(if is_help { 0 } else { 1 });
     }
 
     let command = &args[1];
@@ -49,6 +51,10 @@ async fn main() {
     let mut output_video: Option<String> = None;
     let mut po_token: Option<String> = std::env::var("INNERTUBE_PO_TOKEN").or_else(|_| std::env::var("POT")).ok();
     let mut cookie_input: Option<String> = std::env::var("INNERTUBE_COOKIES").ok();
+    let mut client_override: Option<String> = std::env::var("INNERTUBE_CLIENT")
+        .ok()
+        .map(|s| s.trim().to_uppercase())
+        .filter(|s| !s.is_empty());
 
     let mut i = 3;
     while i < args.len() {
@@ -84,6 +90,13 @@ async fn main() {
                 i += 2;
                 continue;
             }
+        } else if args[i] == "--client" && i + 1 < args.len() {
+            let val = args[i + 1].trim().to_uppercase();
+            if !val.is_empty() {
+                client_override = Some(val);
+            }
+            i += 2;
+            continue;
         } else if (args[i] == "--po-token" || args[i] == "--pot") && i + 1 < args.len() {
             po_token = Some(args[i + 1].clone());
             i += 2;
@@ -202,7 +215,7 @@ async fn main() {
             }
         }
         "info" => {
-            match yt.get_video_info(&video_id).await {
+            match fetch_player_info(&yt, &video_id, client_override.as_deref(), po_token.as_deref()).await {
                 Ok(info) => {
                     println!("{}", serde_json::to_string_pretty(&info).unwrap_or_default());
                 }
@@ -213,7 +226,7 @@ async fn main() {
             }
         }
         "stream" => {
-            let info = match yt.get_video_info(&video_id).await {
+            let info = match fetch_player_info(&yt, &video_id, client_override.as_deref(), po_token.as_deref()).await {
                 Ok(i) => i,
                 Err(e) => {
                     eprintln!(r#"{{"error": "{}"}}"#, e);
@@ -254,14 +267,22 @@ async fn main() {
                     quality: QualityPreference::Highest,
                     container: None,
                 };
-                if let Ok(url) = yt.get_stream_url(&video_id, &filter).await {
-                    let fmt = innertube_rs::endpoints::player::select_format(&info, &filter).ok();
-                    Some(StreamFormatOutput {
-                        url,
-                        mime_type: fmt.map(|f| f.mime_type.clone()).unwrap_or_else(|| "audio/mp4".to_string()),
-                        bitrate: fmt.map(|f| f.bitrate).unwrap_or(128000),
-                        content_length: fmt.and_then(|f| f.content_length.as_ref()).and_then(|s| s.parse::<u64>().ok()),
-                    })
+                if let Ok(fmt) = innertube_rs::endpoints::player::select_format(&info, &filter) {
+                    if let Ok(url) = innertube_rs::endpoints::player::resolve_stream_url_full(
+                        fmt,
+                        &yt.player.decipherer,
+                        yt.session.po_token.as_deref(),
+                        None,
+                    ) {
+                        Some(StreamFormatOutput {
+                            url,
+                            mime_type: fmt.mime_type.clone(),
+                            bitrate: fmt.bitrate,
+                            content_length: fmt.content_length.as_ref().and_then(|s| s.parse::<u64>().ok()),
+                        })
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 }
@@ -329,7 +350,7 @@ async fn main() {
             println!("{}", serde_json::to_string(&output).unwrap_or_default());
         }
         "download" => {
-            let info = match yt.get_video_info(&video_id).await {
+            let info = match fetch_player_info(&yt, &video_id, client_override.as_deref(), po_token.as_deref()).await {
                 Ok(i) => i,
                 Err(e) => {
                     eprintln!(r#"{{"error": "{}"}}"#, e);
@@ -556,6 +577,7 @@ fn user_agent_for_stream_url(url: &str) -> &'static str {
                 "ANDROID" => return innertube_rs::constants::clients::ANDROID_USER_AGENT,
                 "ANDROID_VR" => return innertube_rs::constants::clients::ANDROID_VR_USER_AGENT,
                 "IOS" => return innertube_rs::constants::clients::IOS_USER_AGENT,
+                "VISIONOS" => return innertube_rs::constants::clients::VISIONOS_USER_AGENT,
                 "MWEB" => return innertube_rs::constants::clients::MWEB_USER_AGENT,
                 _ => {}
             }
@@ -567,8 +589,30 @@ fn user_agent_for_stream_url(url: &str) -> &'static str {
         innertube_rs::constants::clients::ANDROID_USER_AGENT
     } else if url.contains("c=IOS") {
         innertube_rs::constants::clients::IOS_USER_AGENT
+    } else if url.contains("c=VISIONOS") {
+        innertube_rs::constants::clients::VISIONOS_USER_AGENT
     } else {
         innertube_rs::constants::DEFAULT_USER_AGENT
+    }
+}
+
+async fn fetch_player_info(
+    yt: &Innertube,
+    video_id: &str,
+    client_override: Option<&str>,
+    po_token: Option<&str>,
+) -> innertube_rs::Result<PlayerResponse> {
+    if let Some(client) = client_override {
+        let opts = GetVideoInfoOptions {
+            client: Some(client.to_string()),
+            po_token: po_token.map(str::to_string),
+            ..Default::default()
+        };
+        yt.get_basic_info(video_id, Some(&opts))
+            .await
+            .map(|info| info.player_response)
+    } else {
+        yt.get_video_info(video_id).await
     }
 }
 
