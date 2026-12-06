@@ -303,7 +303,9 @@ export default function App() {
             <a href="#main" className="slab-wordmark">
               / innertube-rs
             </a>
-            <span className="slab-version">v{versionLabel}</span>
+            <span className="slab-version">
+              v0.12.1
+            </span>
           </div>
 
           <nav className="slab-links" aria-label="Primary">
