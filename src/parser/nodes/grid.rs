@@ -111,6 +111,8 @@ pub struct GridPlaylistNode {
     pub endpoint: Option<Value>,
     pub view_playlist: Option<String>,
     pub thumbnails: Option<ThumbnailListNode>,
+    #[serde(default)]
+    pub thumbnail_overlays: Option<Vec<Value>>,
     pub thumbnail_renderer: Option<Value>,
     pub sidebar_thumbnails: Option<Vec<Value>>,
     pub video_count: Option<String>,
@@ -128,6 +130,7 @@ impl GridPlaylistNode {
             endpoint: node.get("navigationEndpoint").cloned(),
             view_playlist: node.get("viewPlaylistText").and_then(TextNode::from_value).map(|t| t.text),
             thumbnails: node.get("thumbnail").map(ThumbnailListNode::from_value),
+            thumbnail_overlays: node.get("thumbnailOverlays").and_then(|v| v.as_array()).cloned(),
             thumbnail_renderer: node.get("thumbnailRenderer").cloned(),
             sidebar_thumbnails: node.get("sidebarThumbnails").and_then(|v| v.as_array()).cloned(),
             video_count: node.get("thumbnailText").and_then(TextNode::from_value).map(|t| t.text),

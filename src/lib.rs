@@ -131,10 +131,12 @@ pub use models::account::{
 };
 pub use models::actions::{
     ActionResult, CreateCommentResult, CreatePlaylistResult, NotificationPreferenceType,
+    PlaylistPrivacyStatus,
 };
 pub use models::channel::{
     ChannelAbout, ChannelArtistView, ChannelPlaylist, ChannelShortItem, ChannelShortsResponse,
-    ChannelTrack, ChannelVideoItem, ChannelVideosResponse, YouTubePlaylistView,
+    ChannelShowItem, ChannelShowsResponse, ChannelTrack, ChannelVideoItem, ChannelVideosResponse,
+    YouTubePlaylistView,
 };
 pub use models::comments::{Comment, CommentThread, CommentsResult, PostCommentSort};
 pub use models::feed::{
@@ -172,8 +174,8 @@ pub use models::search::{
 pub use models::suggestions::{SearchSuggestion, SearchSuggestionsResult};
 pub use models::transcript::{Transcript, TranscriptSegment, TranscriptTrack};
 pub use models::video::{
-    GetVideoInfoOptions, PlayabilityStatus, PlayerResponse, ShortFormVideoInfo, StreamingData,
-    Thumbnail, VideoDetails, VideoInfo,
+    GetVideoInfoOptions, HeartbeatParams, PlayabilityStatus, PlayerHeartbeatResponse,
+    PlayerResponse, ShortFormVideoInfo, StreamingData, Thumbnail, VideoDetails, VideoInfo,
 };
 pub use parser::{
     AboutChannelNode, AboutChannelViewNode, AccessibilityContextNode, AccessibilityDataNode,
@@ -350,15 +352,23 @@ pub use parser::{
     WatchCardRichHeaderNode, WatchCardSectionSequenceNode, WatchEndpointNode,
     WatchNextEndScreenNode, WatchNextEndpointNode, WatchNextTabbedResultsNode, YTNode,
     YTNodeVariant, YpcTrailerNode,
+    CommentImageAttachmentViewNode, CompactInfocardNode, CourseProgressViewNode,
+    InterstitialViewNode, LinearLayoutViewNode, LiveStreamOfflineSlateNode, LiveStreamabilityNode,
+    LockupDuration, LockupStyling, MediaLockupNode, MenuCustomIconItemNode,
+    PlayerInterstitialNode, StructuredDescriptionVideoLockupNode, ToggleableListItemViewNode,
+    VideoDescriptionGamingSectionNode, VideoTitleHeaderViewNode,
 };
 
 use crate::endpoints::account::{
-    get_history, get_library, get_notifications, get_unseen_notifications_count,
+    clear_watch_history, get_history, get_library, get_notifications,
+    get_unseen_notifications_count, pause_watch_history, remove_history_video,
+    resume_watch_history, search_history,
 };
 use crate::endpoints::attestation::get_attestation_challenge;
 use crate::endpoints::browse::get_channel;
 use crate::endpoints::channel::{
-    get_channel_about, get_channel_community, get_channel_shorts, get_channel_videos,
+    get_channel_about, get_channel_community, get_channel_shorts, get_channel_shows,
+    get_channel_videos,
 };
 use crate::endpoints::comments::{get_comment_replies, get_comments, get_comments_with_options};
 use crate::endpoints::feed::{
@@ -375,8 +385,8 @@ use crate::endpoints::music::{
 use crate::endpoints::navigation::resolve_url;
 use crate::endpoints::next::get_watch_next;
 use crate::endpoints::player::{
-    fetch_player_response, fetch_player_response_with_options, fetch_shorts_video_info,
-    resolve_stream_url, select_format, select_format_with_options,
+    fetch_player_heartbeat, fetch_player_response, fetch_player_response_with_options,
+    fetch_shorts_video_info, resolve_stream_url, select_format, select_format_with_options,
 };
 use crate::endpoints::playlist::{get_playlist, get_playlist_continuation};
 use crate::endpoints::post::{get_post, get_post_comments};
@@ -773,6 +783,24 @@ impl Innertube {
         get_channel_community(&self.session, channel_id, continuation_token).await
     }
 
+    /// Fetch channel shows (Shows tab) with pagination support (`Channel.getShows`).
+    pub async fn get_channel_shows(
+        &self,
+        channel_id: &str,
+        continuation_token: Option<&str>,
+    ) -> Result<ChannelShowsResponse> {
+        get_channel_shows(&self.session, channel_id, continuation_token).await
+    }
+
+    /// Poll `/youtubei/v1/player/heartbeat` for a live broadcast or premiere's live status.
+    pub async fn get_player_heartbeat(
+        &self,
+        video_id: &str,
+        heartbeat_token: &str,
+    ) -> Result<PlayerHeartbeatResponse> {
+        fetch_player_heartbeat(&self.session, video_id, heartbeat_token).await
+    }
+
     /// Fetch watch next details including recommended/related videos, autoplay, and playlist queue.
     pub async fn get_watch_next(&self, video_id: &str) -> Result<WatchNextResults> {
         get_watch_next(&self.session, video_id, None, None, None).await
@@ -1117,6 +1145,24 @@ impl Innertube {
         Actions::create_playlist(&self.session, title, video_ids).await
     }
 
+    /// Create a new YouTube playlist with optional privacy status and description (`POST /playlist/create`).
+    pub async fn create_playlist_with_options(
+        &self,
+        title: &str,
+        video_ids: Option<&[&str]>,
+        privacy_status: Option<PlaylistPrivacyStatus>,
+        description: Option<&str>,
+    ) -> Result<CreatePlaylistResult> {
+        Actions::create_playlist_with_options(
+            &self.session,
+            title,
+            video_ids,
+            privacy_status,
+            description,
+        )
+        .await
+    }
+
     /// Delete a YouTube playlist (`POST /playlist/delete`).
     pub async fn delete_playlist(&self, playlist_id: &str) -> Result<ActionResult> {
         Actions::delete_playlist(&self.session, playlist_id).await
@@ -1201,6 +1247,31 @@ impl Innertube {
     /// Fetch authenticated user watch history (`FEhistory`).
     pub async fn get_history(&self, continuation_token: Option<&str>) -> Result<HistoryFeed> {
         get_history(&self.session, continuation_token).await
+    }
+
+    /// Search authenticated user watch history (`History.search`).
+    pub async fn search_history(&self, query: &str) -> Result<HistoryFeed> {
+        search_history(&self.session, query).await
+    }
+
+    /// Pause authenticated user watch history recording (`History.pauseWatchHistory`).
+    pub async fn pause_watch_history(&self) -> Result<bool> {
+        pause_watch_history(&self.session).await
+    }
+
+    /// Resume authenticated user watch history recording (`History.resumeWatchHistory`).
+    pub async fn resume_watch_history(&self) -> Result<bool> {
+        resume_watch_history(&self.session).await
+    }
+
+    /// Clear all items from authenticated user watch history (`History.clearWatchHistory`).
+    pub async fn clear_watch_history(&self) -> Result<bool> {
+        clear_watch_history(&self.session).await
+    }
+
+    /// Remove a video from authenticated user watch history (`History.removeVideo`).
+    pub async fn remove_from_history(&self, video_id: &str, pages_to_load: usize) -> Result<bool> {
+        remove_history_video(&self.session, video_id, pages_to_load).await
     }
 
     /// Fetch authenticated user library (`FElibrary`).

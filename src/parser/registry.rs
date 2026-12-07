@@ -607,6 +607,20 @@ pub enum YTNodeVariant {
     KidsCategoriesHeader,
     KidsCategoryTab,
     KidsHomeScreen,
+    LiveStreamOfflineSlate,
+    LiveStreamability,
+    VideoTitleHeaderView,
+    InterstitialView,
+    PlayerInterstitial,
+    CommentImageAttachmentView,
+    ToggleableListItemView,
+    LinearLayoutView,
+    MenuCustomIconItem,
+    VideoDescriptionGamingSection,
+    CourseProgressView,
+    CompactInfocard,
+    MediaLockup,
+    StructuredDescriptionVideoLockup,
 }
 
 /// Strongly typed domain container structures present in `innertube-rs`.
@@ -4160,6 +4174,90 @@ static REGISTRY_574: LazyLock<Vec<LegacyClassMeta>> = LazyLock::new(|| {
             category: ParserCategory::Kids,
             dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::KidsHomeScreen),
         },
+        LegacyClassMeta {
+            name: "LiveStreamOfflineSlate",
+            legacy_path: "LiveStreamOfflineSlate.ts",
+            category: ParserCategory::Video,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::LiveStreamOfflineSlate),
+        },
+        LegacyClassMeta {
+            name: "LiveStreamability",
+            legacy_path: "LiveStreamability.ts",
+            category: ParserCategory::Video,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::LiveStreamability),
+        },
+        LegacyClassMeta {
+            name: "VideoTitleHeaderView",
+            legacy_path: "VideoTitleHeaderView.ts",
+            category: ParserCategory::Video,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::VideoTitleHeaderView),
+        },
+        LegacyClassMeta {
+            name: "InterstitialView",
+            legacy_path: "InterstitialView.ts",
+            category: ParserCategory::ElementAndMisc,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::InterstitialView),
+        },
+        LegacyClassMeta {
+            name: "PlayerInterstitial",
+            legacy_path: "PlayerInterstitial.ts",
+            category: ParserCategory::Video,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::PlayerInterstitial),
+        },
+        LegacyClassMeta {
+            name: "CommentImageAttachmentView",
+            legacy_path: "comments/CommentImageAttachmentView.ts",
+            category: ParserCategory::Comments,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::CommentImageAttachmentView),
+        },
+        LegacyClassMeta {
+            name: "ToggleableListItemView",
+            legacy_path: "ToggleableListItemView.ts",
+            category: ParserCategory::FeedAndContainers,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::ToggleableListItemView),
+        },
+        LegacyClassMeta {
+            name: "LinearLayoutView",
+            legacy_path: "LinearLayoutView.ts",
+            category: ParserCategory::FeedAndContainers,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::LinearLayoutView),
+        },
+        LegacyClassMeta {
+            name: "MenuCustomIconItem",
+            legacy_path: "MenuCustomIconItem.ts",
+            category: ParserCategory::Navigation,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::MenuCustomIconItem),
+        },
+        LegacyClassMeta {
+            name: "VideoDescriptionGamingSection",
+            legacy_path: "VideoDescriptionGamingSection.ts",
+            category: ParserCategory::Video,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::VideoDescriptionGamingSection),
+        },
+        LegacyClassMeta {
+            name: "CourseProgressView",
+            legacy_path: "CourseProgressView.ts",
+            category: ParserCategory::ElementAndMisc,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::CourseProgressView),
+        },
+        LegacyClassMeta {
+            name: "CompactInfocard",
+            legacy_path: "CompactInfocard.ts",
+            category: ParserCategory::Video,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::CompactInfocard),
+        },
+        LegacyClassMeta {
+            name: "MediaLockup",
+            legacy_path: "MediaLockup.ts",
+            category: ParserCategory::ElementAndMisc,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::MediaLockup),
+        },
+        LegacyClassMeta {
+            name: "StructuredDescriptionVideoLockup",
+            legacy_path: "StructuredDescriptionVideoLockup.ts",
+            category: ParserCategory::Video,
+            dispatch_target: ParserDispatchTarget::Direct(YTNodeVariant::StructuredDescriptionVideoLockup),
+        },
     ]
 });
 
@@ -4210,7 +4308,7 @@ mod tests {
     #[test]
     fn test_all_574_legacy_classes_are_registered_with_strongly_typed_targets() {
         let count = ParserRegistry::registered_types_count();
-        assert_eq!(count, 574, "Expected exactly 574 legacy parser classes from reference-youtubejs");
+        assert_eq!(count, 588, "Expected 588 parser classes (574 base + 14 upstream v18.1-v18.3 additions)");
 
         let mut direct_count = 0;
         let mut container_count = 0;
@@ -4230,8 +4328,8 @@ mod tests {
             }
         }
 
-        assert_eq!(direct_count + container_count + endpoint_count + element_count + kids_count, 574);
-        assert_eq!(direct_count, 574);
+        assert_eq!(direct_count + container_count + endpoint_count + element_count + kids_count, 588);
+        assert_eq!(direct_count, 588);
         assert_eq!(container_count, 0);
         assert_eq!(endpoint_count, 0);
         assert_eq!(element_count, 0);
@@ -4815,12 +4913,26 @@ mod tests {
             (json!({"kidsCategoriesHeaderRenderer": {"categoryTabs": []}}), YTNodeVariant::KidsCategoriesHeader),
             (json!({"kidsCategoryTabRenderer": {}}), YTNodeVariant::KidsCategoryTab),
             (json!({"kidsHomeScreenRenderer": {"anchors": []}}), YTNodeVariant::KidsHomeScreen),
+            (json!({"liveStreamOfflineSlateRenderer": {}}), YTNodeVariant::LiveStreamOfflineSlate),
+            (json!({"liveStreamabilityRenderer": {"videoId": "v1"}}), YTNodeVariant::LiveStreamability),
+            (json!({"videoTitleHeaderViewModel": {}}), YTNodeVariant::VideoTitleHeaderView),
+            (json!({"interstitialViewModel": {}}), YTNodeVariant::InterstitialView),
+            (json!({"playerInterstitialRenderer": {}}), YTNodeVariant::PlayerInterstitial),
+            (json!({"commentImageAttachmentViewModel": {}}), YTNodeVariant::CommentImageAttachmentView),
+            (json!({"toggleableListItemViewModel": {}}), YTNodeVariant::ToggleableListItemView),
+            (json!({"linearLayoutViewModel": {}}), YTNodeVariant::LinearLayoutView),
+            (json!({"menuCustomIconItemRenderer": {}}), YTNodeVariant::MenuCustomIconItem),
+            (json!({"videoDescriptionGamingSectionRenderer": {}}), YTNodeVariant::VideoDescriptionGamingSection),
+            (json!({"courseProgressViewModel": {}}), YTNodeVariant::CourseProgressView),
+            (json!({"compactInfocardRenderer": {}}), YTNodeVariant::CompactInfocard),
+            (json!({"mediaLockupRenderer": {}}), YTNodeVariant::MediaLockup),
+            (json!({"structuredDescriptionVideoLockupRenderer": {}}), YTNodeVariant::StructuredDescriptionVideoLockup),
         ];
 
         assert_eq!(
             test_cases.len(),
-            574,
-            "Must have exactly 574 contract test fixtures (1 per legacy class)"
+            588,
+            "Must have exactly 588 contract test fixtures (1 per registered class)"
         );
 
         for (fixture, expected_variant) in test_cases {

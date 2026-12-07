@@ -8,6 +8,8 @@ use crate::parser::nodes::misc::text::TextNode;
 pub struct ThumbnailOverlayTimeStatusNode {
     pub text: String,
     pub style: Option<String>,
+    #[serde(default)]
+    pub icon_type: Option<String>,
 }
 
 impl ThumbnailOverlayTimeStatusNode {
@@ -27,7 +29,12 @@ impl ThumbnailOverlayTimeStatusNode {
             .and_then(Value::as_str)
             .map(|s| s.to_string());
 
-        Some(Self { text, style })
+        let icon_type = target
+            .pointer("/icon/iconType")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+
+        Some(Self { text, style, icon_type })
     }
 }
 

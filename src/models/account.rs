@@ -8,6 +8,8 @@ pub struct AccountChannelItem {
     pub account_photo: Option<String>,
     pub is_selected: bool,
 }
+use std::collections::HashMap;
+use crate::parser::nodes::misc::navigation::NavigationEndpointNode;
 use crate::parser::nodes::video::VideoNode;
 
 /// User watch history feed (`History.ts`).
@@ -16,6 +18,89 @@ use crate::parser::nodes::video::VideoNode;
 pub struct HistoryFeed {
     pub videos: Vec<VideoNode>,
     pub continuation_token: Option<String>,
+    #[serde(default)]
+    pub is_paused: bool,
+    #[serde(default)]
+    pub search_endpoint: Option<NavigationEndpointNode>,
+    #[serde(default)]
+    pub clear_endpoint: Option<NavigationEndpointNode>,
+    #[serde(default)]
+    pub pause_endpoint: Option<NavigationEndpointNode>,
+    #[serde(default)]
+    pub resume_endpoint: Option<NavigationEndpointNode>,
+    #[serde(default)]
+    pub remove_endpoints: HashMap<String, NavigationEndpointNode>,
+}
+
+impl HistoryFeed {
+    /// Whether watch history recording is currently paused (`is_watch_history_paused`).
+    pub fn is_watch_history_paused(&self) -> bool {
+        self.is_paused
+    }
+
+    /// Search within this watch history feed (`History.search`).
+    pub async fn search(
+        &self,
+        session: &crate::core::session::Session,
+        query: &str,
+    ) -> crate::error::Result<HistoryFeed> {
+        crate::endpoints::account::search_history_with_feed(session, self, query).await
+    }
+
+    /// Pause watch history recording (`History.pauseWatchHistory`).
+    pub async fn pause_watch_history(
+        &self,
+        session: &crate::core::session::Session,
+    ) -> crate::error::Result<bool> {
+        crate::endpoints::account::submit_history_action(
+            session,
+            self.pause_endpoint.as_ref(),
+            "Watch history pause control was not found in feed actions",
+        )
+        .await
+    }
+
+    /// Resume watch history recording (`History.resumeWatchHistory`).
+    pub async fn resume_watch_history(
+        &self,
+        session: &crate::core::session::Session,
+    ) -> crate::error::Result<bool> {
+        crate::endpoints::account::submit_history_action(
+            session,
+            self.resume_endpoint.as_ref(),
+            "Watch history resume control was not found in feed actions",
+        )
+        .await
+    }
+
+    /// Clear the entire watch history (`History.clearWatchHistory`).
+    pub async fn clear_watch_history(
+        &self,
+        session: &crate::core::session::Session,
+    ) -> crate::error::Result<bool> {
+        crate::endpoints::account::submit_history_action(
+            session,
+            self.clear_endpoint.as_ref(),
+            "Watch history clear control was not found in feed actions",
+        )
+        .await
+    }
+
+    /// Remove a video from watch history, scanning up to `pages_to_load` pages (`History.removeVideo`).
+    pub async fn remove_video(
+        &self,
+        session: &crate::core::session::Session,
+        video_id: &str,
+        pages_to_load: usize,
+    ) -> crate::error::Result<bool> {
+        crate::endpoints::account::remove_history_video_from_feed(
+            session,
+            self,
+            video_id,
+            pages_to_load,
+        )
+        .await
+    }
 }
 
 /// A shelf section of the library page (legacy `Library.sections`).

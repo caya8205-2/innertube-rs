@@ -167,4 +167,15 @@ mod tests {
         assert_eq!(node.text, "Never Gonna Give You Up");
         assert_eq!(node.runs.len(), 0);
     }
+
+    #[test]
+    fn test_text_node_attachment_runs_missing_length() {
+        let val = json!({
+            "content": "Watch live badge",
+            "attachmentRuns": [{ "startIndex": 5 }]
+        });
+
+        let node = TextNode::from_value(&val).unwrap();
+        assert_eq!(node.text, "Watch live badge");
+    }
 }

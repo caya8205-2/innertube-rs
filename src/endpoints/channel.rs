@@ -4,7 +4,8 @@ use serde_json::Value;
 use crate::core::session::Session;
 use crate::error::Result;
 use crate::models::channel::{
-    ChannelAbout, ChannelShortItem, ChannelShortsResponse, ChannelVideoItem, ChannelVideosResponse,
+    ChannelAbout, ChannelShortItem, ChannelShortsResponse, ChannelShowItem, ChannelShowsResponse,
+    ChannelVideoItem, ChannelVideosResponse,
 };
 use crate::parser::nodes::channel::ChannelHeaderNode;
 use crate::parser::{NodeListExt, Parser};
@@ -212,6 +213,164 @@ pub async fn get_channel_community(
     parse_channel_community_response(&raw)
 }
 
+/// Find the Shows tab endpoint params in a channel browse response.
+fn find_shows_tab_params(raw: &Value) -> (bool, Option<String>) {
+    let Some(tabs) = raw
+        .pointer("/contents/twoColumnBrowseResultsRenderer/tabs")
+        .and_then(Value::as_array)
+    else {
+        return (false, None);
+    };
+
+    for tab in tabs {
+        let Some(tr) = tab.get("tabRenderer") else {
+            continue;
+        };
+        let url = tr
+            .pointer("/endpoint/commandMetadata/webCommandMetadata/url")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if url.ends_with("/shows") {
+            let selected = tr.get("selected").and_then(Value::as_bool).unwrap_or(false);
+            let params = tr
+                .pointer("/endpoint/browseEndpoint/params")
+                .and_then(Value::as_str)
+                .map(ToString::to_string);
+            return (selected, params);
+        }
+    }
+    (false, None)
+}
+
+/// Fetch channel shows (Shows tab) with pagination support (`Channel.getShows`).
+pub async fn get_channel_shows(
+    session: &Session,
+    channel_id: &str,
+    continuation_token: Option<&str>,
+) -> Result<ChannelShowsResponse> {
+    if let Some(token) = continuation_token {
+        let resp = session
+            .post_innertube("/browse", json!({ "continuation": token }))
+            .await?;
+        let raw: Value = resp.json().await?;
+        return parse_channel_shows_response(channel_id, &raw);
+    }
+
+    let initial_resp = session
+        .post_innertube("/browse", json!({ "browseId": channel_id }))
+        .await?;
+    let initial_raw: Value = initial_resp.json().await?;
+    let initial_raw = follow_channel_redirect(session, initial_raw).await?;
+
+    let (selected, tab_params) = find_shows_tab_params(&initial_raw);
+    if selected {
+        return parse_channel_shows_response(channel_id, &initial_raw);
+    }
+
+    let params = tab_params.as_deref().unwrap_or("EgVzaG93cw==");
+    let resp = session
+        .post_innertube(
+            "/browse",
+            json!({
+                "browseId": channel_id,
+                "params": params,
+            }),
+        )
+        .await?;
+    let raw: Value = resp.json().await?;
+    parse_channel_shows_response(channel_id, &raw)
+}
+
+/// Parse channel shows response into [`ChannelShowsResponse`].
+pub fn parse_channel_shows_response(
+    channel_id: &str,
+    raw: &Value,
+) -> Result<ChannelShowsResponse> {
+    let parsed_tree = Parser::parse_tree(raw);
+    let mut resp = ChannelShowsResponse {
+        channel_id: channel_id.to_string(),
+        ..Default::default()
+    };
+
+    for node in &parsed_tree {
+        match node {
+            crate::parser::YTNode::GridShow(show) => {
+                let id = show
+                    .endpoint
+                    .as_ref()
+                    .and_then(|ep| ep.pointer("/browseEndpoint/browseId").and_then(Value::as_str))
+                    .unwrap_or_default()
+                    .to_string();
+                let thumbnail = show.thumbnail_renderer.as_ref().and_then(|tr| {
+                    crate::parser::nodes::misc::thumbnail::ThumbnailListNode::from_value(
+                        tr.pointer("/showCustomThumbnailRenderer/thumbnail")
+                            .unwrap_or(tr),
+                    )
+                    .best_url()
+                    .map(ToString::to_string)
+                });
+                resp.shows.push(ChannelShowItem {
+                    id,
+                    title: show.title.clone().unwrap_or_else(|| "Untitled Show".to_string()),
+                    episode_count: None,
+                    thumbnail,
+                });
+            }
+            crate::parser::YTNode::GridPlaylist(pl) => {
+                resp.shows.push(ChannelShowItem {
+                    id: pl.id.clone().unwrap_or_default(),
+                    title: pl.title.clone().unwrap_or_else(|| "Untitled Show".to_string()),
+                    episode_count: pl.video_count_short.clone().or_else(|| pl.video_count.clone()),
+                    thumbnail: pl.thumbnails.as_ref().and_then(|t| t.best_url()).map(ToString::to_string),
+                });
+            }
+            crate::parser::YTNode::Playlist(pl) => {
+                resp.shows.push(ChannelShowItem {
+                    id: pl.id.clone(),
+                    title: pl.title.clone(),
+                    episode_count: pl.video_count.map(|c| c.to_string()),
+                    thumbnail: pl.thumbnails.best_url().map(ToString::to_string),
+                });
+            }
+            crate::parser::YTNode::LockupView(lv)
+                if lv.content_type.as_deref() == Some("SHOW")
+                    || lv.content_type.as_deref() == Some("PLAYLIST") =>
+            {
+                let id = lv.content_id.clone().unwrap_or_default();
+                let title = lv
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| {
+                        m.pointer("/lockupMetadataViewModel/title/content")
+                            .or_else(|| m.pointer("/title/content"))
+                            .and_then(Value::as_str)
+                    })
+                    .unwrap_or("Untitled Show")
+                    .to_string();
+                let thumbnail = lv
+                    .content_image
+                    .as_ref()
+                    .and_then(|ci| {
+                        ci.pointer("/collectionThumbnailViewModel/primaryThumbnail/thumbnailViewModel/image/sources/0/url")
+                            .or_else(|| ci.pointer("/thumbnailViewModel/image/sources/0/url"))
+                            .and_then(Value::as_str)
+                    })
+                    .map(ToString::to_string);
+                resp.shows.push(ChannelShowItem {
+                    id,
+                    title,
+                    episode_count: None,
+                    thumbnail,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    resp.continuation_token = parsed_tree.find_continuation_token();
+    Ok(resp)
+}
+
 /// Parse channel community posts response into `CommunityPostsResponse` using modular AST nodes.
 pub fn parse_channel_community_response(raw: &Value) -> Result<crate::models::post::CommunityPostsResponse> {
     let parsed_tree = Parser::parse_tree(raw);
@@ -253,5 +412,62 @@ mod tests {
         assert_eq!(about.description.as_deref(), Some("Official YOASOBI Channel."));
         assert_eq!(about.avatar.as_deref(), Some("https://avatar.jpg"));
         assert_eq!(about.banner.as_deref(), Some("https://banner.jpg"));
+    }
+
+    #[test]
+    fn test_parse_channel_shows_fixture() {
+        let fixture = json!({
+            "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                    "tabs": [{
+                        "tabRenderer": {
+                            "selected": true,
+                            "endpoint": {
+                                "commandMetadata": { "webCommandMetadata": { "url": "/@creator/shows" } },
+                                "browseEndpoint": { "params": "EgVzaG93cw==" }
+                            },
+                            "content": {
+                                "richGridRenderer": {
+                                    "contents": [
+                                        {
+                                            "gridShowRenderer": {
+                                                "showId": "show_1",
+                                                "title": { "simpleText": "Season 1" },
+                                                "thumbnailRenderer": {
+                                                    "showCustomThumbnailRenderer": {
+                                                        "thumbnail": { "thumbnails": [{ "url": "https://show1.jpg" }] }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "lockupViewModel": {
+                                                "contentId": "show_2",
+                                                "contentType": "LOCKUP_CONTENT_TYPE_SHOW",
+                                                "metadata": {
+                                                    "lockupMetadataViewModel": {
+                                                        "title": { "content": "Season 2" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }]
+                }
+            }
+        });
+
+        let (selected, params) = find_shows_tab_params(&fixture);
+        assert!(selected);
+        assert_eq!(params.as_deref(), Some("EgVzaG93cw=="));
+
+        let shows = parse_channel_shows_response("UC_test", &fixture).unwrap();
+        assert_eq!(shows.shows.len(), 2);
+        assert_eq!(shows.shows[0].title, "Season 1");
+        assert_eq!(shows.shows[1].id, "show_2");
+        assert_eq!(shows.shows[1].title, "Season 2");
     }
 }

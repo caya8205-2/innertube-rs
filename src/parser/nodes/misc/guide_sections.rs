@@ -337,6 +337,8 @@ pub struct HowThisWasMadeSectionViewNode {
     pub section_title: Option<TextNode>,
     pub body_text: Option<TextNode>,
     pub body_header: Option<TextNode>,
+    #[serde(default)]
+    pub attribution_text: Option<TextNode>,
 }
 
 impl HowThisWasMadeSectionViewNode {
@@ -347,6 +349,7 @@ impl HowThisWasMadeSectionViewNode {
             section_title: node.get("sectionText").and_then(TextNode::from_value),
             body_text: node.get("bodyText").and_then(TextNode::from_value),
             body_header: node.get("bodyHeader").and_then(TextNode::from_value),
+            attribution_text: node.get("attributionText").and_then(TextNode::from_value),
         })
     }
 }

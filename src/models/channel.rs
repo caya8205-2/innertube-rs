@@ -114,6 +114,14 @@ impl ChannelAbout {
     ) -> crate::error::Result<crate::models::post::CommunityPostsResponse> {
         crate::endpoints::channel::get_channel_community(session, &self.channel_id, None).await
     }
+
+    /// Fetch the channel's Shows (`Channel.getShows`).
+    pub async fn get_shows(
+        &self,
+        session: &crate::core::session::Session,
+    ) -> crate::error::Result<ChannelShowsResponse> {
+        crate::endpoints::channel::get_channel_shows(session, &self.channel_id, None).await
+    }
 }
 
 /// Videos tab response with pagination.
@@ -171,5 +179,44 @@ impl ChannelShortsResponse {
             )
         })?;
         crate::endpoints::channel::get_channel_shorts(session, &self.channel_id, Some(token)).await
+    }
+}
+
+/// Channel Show item from the Shows tab (`Channel.getShows`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelShowItem {
+    pub id: String,
+    pub title: String,
+    pub episode_count: Option<String>,
+    pub thumbnail: Option<String>,
+}
+
+/// Shows tab response with pagination.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelShowsResponse {
+    pub channel_id: String,
+    pub shows: Vec<ChannelShowItem>,
+    pub continuation_token: Option<String>,
+}
+
+impl ChannelShowsResponse {
+    /// Check if there are more shows to load.
+    pub fn has_continuation(&self) -> bool {
+        self.continuation_token.is_some()
+    }
+
+    /// Fetch the next page of shows for this channel.
+    pub async fn get_continuation(
+        &self,
+        session: &crate::core::session::Session,
+    ) -> crate::error::Result<ChannelShowsResponse> {
+        let token = self.continuation_token.as_deref().ok_or_else(|| {
+            crate::error::InnertubeError::Other(
+                "No continuation token available for channel shows".to_string(),
+            )
+        })?;
+        crate::endpoints::channel::get_channel_shows(session, &self.channel_id, Some(token)).await
     }
 }

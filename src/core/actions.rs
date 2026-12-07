@@ -101,16 +101,19 @@ impl Actions {
         title: &str,
         video_ids: Option<&[&str]>,
     ) -> Result<CreatePlaylistResult> {
-        session.ensure_authenticated()?;
-        let mut payload = json!({
-            "title": title,
-        });
+        Self::create_playlist_with_options(session, title, video_ids, None, None).await
+    }
 
-        if let Some(vids) = video_ids {
-            if let Some(obj) = payload.as_object_mut() {
-                obj.insert("videoIds".to_string(), json!(vids));
-            }
-        }
+    /// Create a new YouTube playlist with optional privacy status and description (`POST /playlist/create`).
+    pub async fn create_playlist_with_options(
+        session: &Session,
+        title: &str,
+        video_ids: Option<&[&str]>,
+        privacy_status: Option<crate::models::actions::PlaylistPrivacyStatus>,
+        description: Option<&str>,
+    ) -> Result<CreatePlaylistResult> {
+        session.ensure_authenticated()?;
+        let payload = create_playlist_payload(title, video_ids, privacy_status, description);
 
         let resp = session.post_innertube("/playlist/create", payload).await?;
         let raw: Value = resp.json().await.map_err(InnertubeError::Network)?;
@@ -794,6 +797,32 @@ fn set_playlist_name_payload(playlist_id: &str, name: &str) -> Value {
     })
 }
 
+/// Build JSON payload for `POST /playlist/create`.
+pub fn create_playlist_payload(
+    title: &str,
+    video_ids: Option<&[&str]>,
+    privacy_status: Option<crate::models::actions::PlaylistPrivacyStatus>,
+    description: Option<&str>,
+) -> Value {
+    let mut payload = json!({
+        "title": title,
+    });
+
+    if let Some(obj) = payload.as_object_mut() {
+        if let Some(vids) = video_ids {
+            obj.insert("videoIds".to_string(), json!(vids));
+        }
+        if let Some(privacy) = privacy_status {
+            obj.insert("privacyStatus".to_string(), json!(privacy.as_api_str()));
+        }
+        if let Some(desc) = description {
+            obj.insert("description".to_string(), json!(desc));
+        }
+    }
+
+    payload
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1033,5 +1062,22 @@ mod tests {
             move_payload["actions"][0]["movedSetVideoIdPredecessor"],
             "set_0"
         );
+    }
+
+    #[test]
+    fn create_playlist_payload_includes_optional_privacy_and_description() {
+        let minimal = create_playlist_payload("My List", None, None, None);
+        assert_eq!(minimal, json!({ "title": "My List" }));
+
+        let full = create_playlist_payload(
+            "Focus Mix",
+            Some(&["dQw4w9WgXcQ"]),
+            Some(crate::models::actions::PlaylistPrivacyStatus::Unlisted),
+            Some("Late night coding"),
+        );
+        assert_eq!(full["title"], "Focus Mix");
+        assert_eq!(full["videoIds"], json!(["dQw4w9WgXcQ"]));
+        assert_eq!(full["privacyStatus"], "UNLISTED");
+        assert_eq!(full["description"], "Late night coding");
     }
 }

@@ -861,6 +861,8 @@ pub struct CommentViewNode {
     pub is_disliked: bool,
     pub is_hearted: bool,
     pub voice_reply_container: Option<Value>,
+    #[serde(default)]
+    pub image_attachment: Option<crate::parser::nodes::misc::upstream_v18::CommentImageAttachmentViewNode>,
 }
 
 impl CommentViewNode {
@@ -1017,6 +1019,10 @@ impl CommentViewNode {
         let is_hearted = node.get("isHearted").and_then(Value::as_bool).unwrap_or(false);
 
         let voice_reply_container = node.get("voiceReplyContainerViewModel").or_else(|| node.get("voiceReplyContainer")).cloned();
+        let image_attachment = node
+            .get("imageAttachmentViewModel")
+            .or_else(|| node.get("imageAttachment"))
+            .and_then(crate::parser::nodes::misc::upstream_v18::CommentImageAttachmentViewNode::from_value);
 
         Some(Self {
             comment_id,
@@ -1048,6 +1054,7 @@ impl CommentViewNode {
             is_disliked,
             is_hearted,
             voice_reply_container,
+            image_attachment,
         })
     }
 }

@@ -146,18 +146,32 @@ impl VideoNode {
             }
         }
 
-        let is_live = badges
-            .iter()
-            .any(|b| b.eq_ignore_ascii_case("LIVE") || b.eq_ignore_ascii_case("LIVE NOW"))
-            || target
-                .pointer("/thumbnailOverlays/0/thumbnailOverlayTimeStatusRenderer/style")
-                .and_then(|s| s.as_str())
-                == Some("LIVE");
-
         let is_upcoming = target.get("upcomingEventData").is_some()
             || badges
                 .iter()
                 .any(|b| b.eq_ignore_ascii_case("PREMIERE") || b.eq_ignore_ascii_case("UPCOMING"));
+
+        let overlays_arr = target.get("thumbnailOverlays").and_then(|o| o.as_array());
+        let time_status_style = overlays_arr.and_then(|arr| {
+            arr.iter().find_map(|item| {
+                item.pointer("/thumbnailOverlayTimeStatusRenderer/style")
+                    .and_then(|s| s.as_str())
+            })
+        });
+        let has_time_status_overlay = overlays_arr.is_some_and(|arr| {
+            arr.iter()
+                .any(|item| item.get("thumbnailOverlayTimeStatusRenderer").is_some())
+        });
+
+        let is_live = badges
+            .iter()
+            .any(|b| b.eq_ignore_ascii_case("LIVE") || b.eq_ignore_ascii_case("LIVE NOW"))
+            || time_status_style == Some("LIVE")
+            || (overlays_arr.is_some()
+                && !has_time_status_overlay
+                && duration.is_none()
+                && !is_upcoming
+                && target.pointer("/upcomingEventData").is_none());
 
         let progress_percent = extract_progress_percent(target);
 
@@ -722,5 +736,37 @@ mod tests {
         });
         let node = VideoNode::from_value(&plain).expect("videoRenderer should parse");
         assert_eq!(node.progress_percent, None);
+    }
+
+    #[test]
+    fn is_live_detects_missing_time_status_overlay_and_non_zero_overlay_index() {
+        let missing_time_status = json!({
+            "videoRenderer": {
+                "videoId": "live1",
+                "title": { "simpleText": "24/7 Stream" },
+                "thumbnailOverlays": [{
+                    "thumbnailOverlayToggleButtonRenderer": {}
+                }]
+            }
+        });
+        let live_node = VideoNode::from_value(&missing_time_status).expect("videoRenderer should parse");
+        assert!(live_node.is_live);
+
+        let timed_overlay = json!({
+            "videoRenderer": {
+                "videoId": "vod1",
+                "title": { "simpleText": "Regular Video" },
+                "thumbnailOverlays": [{
+                    "thumbnailOverlayToggleButtonRenderer": {}
+                }, {
+                    "thumbnailOverlayTimeStatusRenderer": {
+                        "style": "DEFAULT",
+                        "text": { "simpleText": "10:00" }
+                    }
+                }]
+            }
+        });
+        let vod_node = VideoNode::from_value(&timed_overlay).expect("videoRenderer should parse");
+        assert!(!vod_node.is_live);
     }
 }

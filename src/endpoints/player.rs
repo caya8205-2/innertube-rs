@@ -426,6 +426,41 @@ pub async fn fetch_shorts_video_info(
     })
 }
 
+/// Poll `/youtubei/v1/player/heartbeat` for a broadcast / premiere stream's live status.
+pub async fn fetch_player_heartbeat(
+    session: &Session,
+    video_id: &str,
+    heartbeat_token: &str,
+) -> Result<crate::models::video::PlayerHeartbeatResponse> {
+    let payload = json!({
+        "videoId": video_id,
+        "heartbeatToken": heartbeat_token,
+    });
+    let resp = session.post_innertube("/player/heartbeat", payload).await?;
+    if !resp.status().is_success() {
+        return Err(InnertubeError::Api {
+            status: resp.status().to_string(),
+            message: format!("Heartbeat error: HTTP {}", resp.status()),
+        });
+    }
+    let raw: serde_json::Value = resp.json().await.map_err(InnertubeError::Network)?;
+    parse_player_heartbeat_response(&raw)
+}
+
+/// Parse a raw `/player/heartbeat` JSON payload into [`PlayerHeartbeatResponse`].
+pub fn parse_player_heartbeat_response(
+    raw: &serde_json::Value,
+) -> Result<crate::models::video::PlayerHeartbeatResponse> {
+    let mut parsed: crate::models::video::PlayerHeartbeatResponse =
+        serde_json::from_value(raw.clone())?;
+    parsed.live_streamability = parsed
+        .playability_status
+        .as_ref()
+        .and_then(|ps| ps.live_streamability.as_ref())
+        .and_then(crate::parser::nodes::misc::upstream_v18::LiveStreamabilityNode::from_value);
+    Ok(parsed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,6 +474,7 @@ mod tests {
                 status: "OK".to_string(),
                 reason: None,
                 playable_in_embed: Some(true),
+                live_streamability: None,
             },
             video_details: None,
             streaming_data: Some(StreamingData {
@@ -504,6 +540,7 @@ mod tests {
             }),
             captions: None,
             playback_tracking: None,
+            microformat: None,
         }
     }
 
@@ -582,5 +619,41 @@ mod tests {
             ..Default::default()
         };
         assert!(select_format_with_options(&resp, &opts).is_err());
+    }
+
+    #[test]
+    fn parses_player_heartbeat_fixture() {
+        let raw = json!({
+            "playabilityStatus": {
+                "status": "LIVE_STREAM_OFFLINE",
+                "reason": "Starts in 20 minutes",
+                "liveStreamability": {
+                    "liveStreamabilityRenderer": {
+                        "videoId": "live_vid",
+                        "broadcastId": "bc1",
+                        "pollDelayMs": "30000"
+                    }
+                }
+            },
+            "pollDelayMs": "30000",
+            "stopHeartbeat": false,
+            "heartbeatParams": {
+                "heartbeatToken": "hb_tok",
+                "intervalMilliseconds": "30000",
+                "maxRetries": "3",
+                "softFailOnError": true
+            }
+        });
+
+        let hb = parse_player_heartbeat_response(&raw).expect("heartbeat should parse");
+        assert_eq!(hb.poll_delay_ms.as_deref(), Some("30000"));
+        assert_eq!(hb.stop_heartbeat, Some(false));
+        assert_eq!(
+            hb.heartbeat_params.as_ref().and_then(|p| p.heartbeat_token.as_deref()),
+            Some("hb_tok")
+        );
+        let live = hb.live_streamability.expect("live_streamability must parse");
+        assert_eq!(live.video_id, "live_vid");
+        assert_eq!(live.broadcast_id.as_deref(), Some("bc1"));
     }
 }

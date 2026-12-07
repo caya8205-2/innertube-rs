@@ -30,6 +30,24 @@ impl<'a> PlaylistManager<'a> {
         Actions::create_playlist(self.session, title, video_ids).await
     }
 
+    /// Create a new YouTube playlist with optional privacy visibility and description.
+    pub async fn create_with_options(
+        &self,
+        title: &str,
+        video_ids: Option<&[&str]>,
+        privacy_status: Option<crate::models::actions::PlaylistPrivacyStatus>,
+        description: Option<&str>,
+    ) -> Result<CreatePlaylistResult> {
+        Actions::create_playlist_with_options(
+            self.session,
+            title,
+            video_ids,
+            privacy_status,
+            description,
+        )
+        .await
+    }
+
     /// Delete a YouTube playlist.
     pub async fn delete(&self, playlist_id: &str) -> Result<ActionResult> {
         Actions::delete_playlist(self.session, playlist_id).await

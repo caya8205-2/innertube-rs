@@ -393,6 +393,8 @@ pub struct ShortsLockupViewNode {
     pub entity_id: Option<String>,
     pub accessibility_text: Option<String>,
     pub thumbnail: ThumbnailListNode,
+    #[serde(default)]
+    pub thumbnail_view_model: Option<Value>,
     pub on_tap_endpoint: Option<Value>,
     pub menu_on_tap: Option<Value>,
     pub index_in_collection: Option<u64>,
@@ -416,6 +418,7 @@ impl ShortsLockupViewNode {
                 .and_then(|v| v.as_str())
                 .map(String::from),
             thumbnail: ThumbnailListNode::from_value(node.get("thumbnail").unwrap_or(&Value::Null)),
+            thumbnail_view_model: node.get("thumbnailViewModel").cloned(),
             on_tap_endpoint: node.get("onTap").cloned(),
             menu_on_tap: node.get("menuOnTap").cloned(),
             index_in_collection: node.get("indexInCollection").and_then(|v| v.as_u64()),
@@ -459,17 +462,26 @@ impl AlertWithButtonNode {
 }
 
 /// Strongly typed CompositeVideoPrimaryInfo AST node (`compositeVideoPrimaryInfoRenderer`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CompositeVideoPrimaryInfoNode {}
+pub struct CompositeVideoPrimaryInfoNode {
+    #[serde(default)]
+    pub composite_source_video_primary_info_renderers: Vec<Value>,
+}
 
 impl CompositeVideoPrimaryInfoNode {
     pub fn from_value(val: &Value) -> Option<Self> {
-        let _node = val
+        let node = val
             .get("compositeVideoPrimaryInfoRenderer")
             .or_else(|| val.get("compositeVideoPrimaryInfo"))
             .unwrap_or(val);
-        Some(Self {})
+        Some(Self {
+            composite_source_video_primary_info_renderers: node
+                .get("compositeSourceVideoPrimaryInfoRenderers")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        })
     }
 }
 

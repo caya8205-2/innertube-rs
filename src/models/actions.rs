@@ -35,6 +35,26 @@ pub struct TranslateResult {
     pub data: serde_json::Value,
 }
 
+/// Privacy visibility for newly created playlists (`PlaylistManager.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PlaylistPrivacyStatus {
+    Public,
+    Private,
+    Unlisted,
+}
+
+impl PlaylistPrivacyStatus {
+    /// Wire value expected by `/youtubei/v1/playlist/create`.
+    pub const fn as_api_str(self) -> &'static str {
+        match self {
+            Self::Public => "PUBLIC",
+            Self::Private => "PRIVATE",
+            Self::Unlisted => "UNLISTED",
+        }
+    }
+}
+
 /// Channel notification preference option.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

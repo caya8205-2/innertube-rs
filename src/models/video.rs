@@ -56,6 +56,32 @@ pub struct PlayabilityStatus {
     pub status: String,
     pub reason: Option<String>,
     pub playable_in_embed: Option<bool>,
+    #[serde(default)]
+    pub live_streamability: Option<serde_json::Value>,
+}
+
+/// Heartbeat polling parameters returned by `/player` and `/player/heartbeat`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeartbeatParams {
+    pub heartbeat_token: Option<String>,
+    pub interval_milliseconds: Option<String>,
+    pub max_retries: Option<String>,
+    pub drm_session_id: Option<String>,
+    pub soft_fail_on_error: Option<bool>,
+}
+
+/// Typed response from `/youtubei/v1/player/heartbeat`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerHeartbeatResponse {
+    pub playability_status: Option<PlayabilityStatus>,
+    pub poll_delay_ms: Option<String>,
+    pub stop_heartbeat: Option<bool>,
+    pub heartbeat_server_data: Option<String>,
+    pub heartbeat_params: Option<HeartbeatParams>,
+    #[serde(skip)]
+    pub live_streamability: Option<crate::parser::nodes::misc::upstream_v18::LiveStreamabilityNode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,9 +92,33 @@ pub struct PlayerResponse {
     pub streaming_data: Option<StreamingData>,
     pub captions: Option<serde_json::Value>,
     pub playback_tracking: Option<PlaybackTracking>,
+    #[serde(default)]
+    pub microformat: Option<serde_json::Value>,
 }
 
 impl PlayerResponse {
+    /// Parse microformat metadata attached to this player response, if present.
+    pub fn microformat(&self) -> Option<crate::parser::nodes::misc::video_extras::PlayerMicroformatNode> {
+        self.microformat
+            .as_ref()
+            .and_then(crate::parser::nodes::misc::video_extras::PlayerMicroformatNode::from_value)
+    }
+
+    /// Video publish date reported in `microformat.playerMicroformatRenderer.publishDate`.
+    pub fn publish_date(&self) -> Option<&str> {
+        self.microformat
+            .as_ref()?
+            .pointer("/playerMicroformatRenderer/publishDate")
+            .and_then(serde_json::Value::as_str)
+    }
+
+    /// Video upload date reported in `microformat.playerMicroformatRenderer.uploadDate`.
+    pub fn upload_date(&self) -> Option<&str> {
+        self.microformat
+            .as_ref()?
+            .pointer("/playerMicroformatRenderer/uploadDate")
+            .and_then(serde_json::Value::as_str)
+    }
     /// Caption tracks already present in this player response.
     ///
     /// Reads `captions.playerCaptionsTracklistRenderer` from the payload that
@@ -157,6 +207,16 @@ impl VideoInfo {
             .video_details
             .as_ref()
             .and_then(|v| v.length_seconds.parse().ok())
+    }
+
+    /// Video publish date exposed via microformat (`MediaInfo.basic_info.publish_date`).
+    pub fn publish_date(&self) -> Option<&str> {
+        self.player_response.publish_date()
+    }
+
+    /// Video upload date exposed via microformat (`MediaInfo.basic_info.upload_date`).
+    pub fn upload_date(&self) -> Option<&str> {
+        self.player_response.upload_date()
     }
 
     /// Select a streaming format matching the specified filter.
@@ -503,6 +563,7 @@ mod tests {
                 status: "OK".to_string(),
                 reason: None,
                 playable_in_embed: Some(true),
+                live_streamability: None,
             },
             video_details: Some(VideoDetails {
                 video_id: "dQw4w9WgXcQ".to_string(),
@@ -547,6 +608,12 @@ mod tests {
             }),
             captions: None,
             playback_tracking: None,
+            microformat: Some(serde_json::json!({
+                "playerMicroformatRenderer": {
+                    "publishDate": "2009-10-24",
+                    "uploadDate": "2009-10-25"
+                }
+            })),
         };
 
         let watch_next = WatchNextResults {
@@ -564,6 +631,8 @@ mod tests {
 
         assert_eq!(video_info.id(), Some("dQw4w9WgXcQ"));
         assert_eq!(video_info.title(), Some("Rick Astley - Never Gonna Give You Up"));
+        assert_eq!(video_info.publish_date(), Some("2009-10-24"));
+        assert_eq!(video_info.upload_date(), Some("2009-10-25"));
         assert!(video_info.watch_next.is_some());
 
         let filter = FormatFilter {

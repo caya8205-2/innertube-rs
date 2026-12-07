@@ -45,6 +45,7 @@ pub mod shorts_tabs;
 pub mod text;
 pub mod thumbnail;
 pub mod title_views;
+pub mod upstream_v18;
 pub mod video_extras;
 pub mod video_watch;
 pub mod views;
@@ -178,9 +179,9 @@ pub use overlays_ext::{
     ThumbnailOverlaySidePanelNode, ThumbnailOverlayToggleButtonNode,
 };
 pub use panels::{
-    ListItemViewNode, ListViewNode, LiveChatDialogNode, LockupMetadataViewNode, LockupViewNode,
-    MacroMarkersInfoItemNode, MacroMarkersListEntityNode, MenuTitleNode, MerchandiseItemNode,
-    MerchandiseShelfNode, MessageNode, MetadataRowNode,
+    ListItemViewNode, ListViewNode, LiveChatDialogNode, LockupDuration, LockupMetadataViewNode,
+    LockupStyling, LockupViewNode, MacroMarkersInfoItemNode, MacroMarkersListEntityNode,
+    MenuTitleNode, MerchandiseItemNode, MerchandiseShelfNode, MessageNode, MetadataRowNode,
 };
 pub use player_media::{
     PlayerCaptionsTracklistNode, PlayerErrorMessageNode, PlayerLegacyDesktopYpcTrailerNode,
@@ -251,6 +252,14 @@ pub use ypc_commerce::{
     VideoDescriptionTranscriptSectionNode, VideoDescriptionYouchatSectionViewNode,
     VideoMetadataCarouselViewNode, ViewCountFactoidNode, WatchCardRichHeaderNode,
     WatchCardSectionSequenceNode, WatchNextEndScreenNode,
+};
+pub use upstream_v18::{
+    BorderImageProcessor, CommentImageAttachmentViewNode, CommentImageProcessor,
+    CompactInfocardNode, CourseProgressViewNode, InterstitialViewNode, LinearLayoutViewNode,
+    LiveStreamCreatorRedirect, LiveStreamOfflineSlateNode, LiveStreamabilityNode, MediaLockupNode,
+    MediaLockupUiTweaks, MenuCustomIconItemNode, PlayerInterstitialNode,
+    StructuredDescriptionVideoLockupNode, ToggleableListItemViewNode,
+    VideoDescriptionGamingSectionNode, VideoTitleHeaderViewNode,
 };
 pub use channels_comments::{
     AboutChannelNode, AboutChannelViewNode, AccountChannelNode, ActiveAccountHeaderNode,

@@ -73,9 +73,13 @@ pub struct VideoDescriptionInfocardsSectionNode {
     pub section_title: Option<TextNode>,
     pub creator_videos_button: Option<Value>,
     pub creator_about_button: Option<Value>,
+    #[serde(default)]
+    pub creator_custom_url_buttons: Vec<Value>,
     pub section_subtitle: Option<TextNode>,
     pub channel_avatar: ThumbnailListNode,
     pub channel_endpoint: Option<Value>,
+    #[serde(default)]
+    pub infocards: Vec<Value>,
 }
 
 impl VideoDescriptionInfocardsSectionNode {
@@ -85,9 +89,19 @@ impl VideoDescriptionInfocardsSectionNode {
             section_title: node.get("sectionTitle").and_then(TextNode::from_value),
             creator_videos_button: node.get("creatorVideosButton").cloned(),
             creator_about_button: node.get("creatorAboutButton").cloned(),
+            creator_custom_url_buttons: node
+                .get("creatorCustomUrlButtons")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
             section_subtitle: node.get("sectionSubtitle").and_then(TextNode::from_value),
             channel_avatar: ThumbnailListNode::from_value(node.get("channelAvatar").unwrap_or(&Value::Null)),
             channel_endpoint: node.get("channelEndpoint").cloned(),
+            infocards: node
+                .get("infocards")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
         })
     }
 }

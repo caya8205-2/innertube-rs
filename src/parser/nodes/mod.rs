@@ -94,8 +94,9 @@ pub use misc::{
     InfoPanelContainerNode, InfoPanelContentNode, InfoRowNode, InteractiveTabbedHeaderNode,
     ItemSectionHeaderNode, ItemSectionTabNode, ItemSectionTabbedHeaderNode, KidsCategoriesHeaderNode,
     KidsHomeScreenNode, LikeButtonNode, LikeButtonViewNode, LikeEndpointNode, ListItemViewNode,
-    ListViewNode, LiveChatDialogNode, LiveChatItemContextMenuEndpointNode, LockupMetadataViewNode,
-    LockupViewNode, MacroMarkersInfoItemNode, MacroMarkersListEntityNode, MacroMarkersListItemNode,
+    ListViewNode, LiveChatDialogNode, LiveChatItemContextMenuEndpointNode, LockupDuration,
+    LockupMetadataViewNode, LockupStyling, LockupViewNode, MacroMarkersInfoItemNode,
+    MacroMarkersListEntityNode, MacroMarkersListItemNode,
     MacroMarkersListNode, MenuItemNode, MenuNode, MenuTitleNode, MerchandiseItemNode,
     MerchandiseShelfNode, MessageNode, MetadataBadgeNode, MetadataRowContainerNode,
     MetadataRowHeaderNode, MetadataRowNode, MetadataScreenNode, MicroformatDataNode, MixNode,
@@ -272,6 +273,20 @@ pub use misc::{
     KidsCategoryTabNode,
     AutomixPreviewVideoNode,
     VideoViewCountNode,
+    LiveStreamOfflineSlateNode,
+    LiveStreamabilityNode,
+    VideoTitleHeaderViewNode,
+    InterstitialViewNode,
+    PlayerInterstitialNode,
+    CommentImageAttachmentViewNode,
+    ToggleableListItemViewNode,
+    LinearLayoutViewNode,
+    MenuCustomIconItemNode,
+    VideoDescriptionGamingSectionNode,
+    CourseProgressViewNode,
+    CompactInfocardNode,
+    MediaLockupNode,
+    StructuredDescriptionVideoLockupNode,
 };
 pub use music::{
     MusicDescriptionShelfNode, MusicHeaderNode, MusicInlineBadgeNode, MusicNavigationButtonNode,
@@ -929,6 +944,20 @@ pub enum YTNode {
     ShowEngagementPanelEndpoint(ShowEngagementPanelEndpointNode),
     CreatorHeartView(CreatorHeartViewNode),
     KidsCategoryTab(KidsCategoryTabNode),
+    LiveStreamOfflineSlate(LiveStreamOfflineSlateNode),
+    LiveStreamability(LiveStreamabilityNode),
+    VideoTitleHeaderView(VideoTitleHeaderViewNode),
+    InterstitialView(InterstitialViewNode),
+    PlayerInterstitial(PlayerInterstitialNode),
+    CommentImageAttachmentView(CommentImageAttachmentViewNode),
+    ToggleableListItemView(ToggleableListItemViewNode),
+    LinearLayoutView(LinearLayoutViewNode),
+    MenuCustomIconItem(MenuCustomIconItemNode),
+    VideoDescriptionGamingSection(VideoDescriptionGamingSectionNode),
+    CourseProgressView(CourseProgressViewNode),
+    CompactInfocard(CompactInfocardNode),
+    MediaLockup(MediaLockupNode),
+    StructuredDescriptionVideoLockup(StructuredDescriptionVideoLockupNode),
 
 }
 
@@ -1533,6 +1562,20 @@ impl YTNode {
             YTNode::ShowEngagementPanelEndpoint(_) => YTNodeVariant::ShowEngagementPanelEndpoint,
             YTNode::CreatorHeartView(_) => YTNodeVariant::CreatorHeartView,
             YTNode::KidsCategoryTab(_) => YTNodeVariant::KidsCategoryTab,
+            YTNode::LiveStreamOfflineSlate(_) => YTNodeVariant::LiveStreamOfflineSlate,
+            YTNode::LiveStreamability(_) => YTNodeVariant::LiveStreamability,
+            YTNode::VideoTitleHeaderView(_) => YTNodeVariant::VideoTitleHeaderView,
+            YTNode::InterstitialView(_) => YTNodeVariant::InterstitialView,
+            YTNode::PlayerInterstitial(_) => YTNodeVariant::PlayerInterstitial,
+            YTNode::CommentImageAttachmentView(_) => YTNodeVariant::CommentImageAttachmentView,
+            YTNode::ToggleableListItemView(_) => YTNodeVariant::ToggleableListItemView,
+            YTNode::LinearLayoutView(_) => YTNodeVariant::LinearLayoutView,
+            YTNode::MenuCustomIconItem(_) => YTNodeVariant::MenuCustomIconItem,
+            YTNode::VideoDescriptionGamingSection(_) => YTNodeVariant::VideoDescriptionGamingSection,
+            YTNode::CourseProgressView(_) => YTNodeVariant::CourseProgressView,
+            YTNode::CompactInfocard(_) => YTNodeVariant::CompactInfocard,
+            YTNode::MediaLockup(_) => YTNodeVariant::MediaLockup,
+            YTNode::StructuredDescriptionVideoLockup(_) => YTNodeVariant::StructuredDescriptionVideoLockup,
         }
     }
 
@@ -1639,6 +1682,10 @@ impl YTNode {
             } else if content_type.contains("PLAYLIST") {
                 if let Some(p) = PlaylistNode::from_value(lvm) {
                     return Some(YTNode::Playlist(p));
+                }
+            } else if content_type.contains("SHOW") || content_type.contains("COURSE") {
+                if let Some(lv) = LockupViewNode::from_value(lvm) {
+                    return Some(YTNode::LockupView(lv));
                 }
             } else {
                 if let Some(v) = VideoNode::from_value(lvm) {
@@ -3715,6 +3762,48 @@ impl YTNode {
         }
         if val.get("kidsCategoryTabRenderer").is_some() {
             if let Some(n) = KidsCategoryTabNode::from_value(val) { return Some(YTNode::KidsCategoryTab(n)); }
+        }
+        if val.get("liveStreamOfflineSlateRenderer").is_some() || val.get("liveStreamOfflineSlate").is_some() {
+            if let Some(n) = LiveStreamOfflineSlateNode::from_value(val) { return Some(YTNode::LiveStreamOfflineSlate(n)); }
+        }
+        if val.get("liveStreamabilityRenderer").is_some() || val.get("liveStreamability").is_some() {
+            if let Some(n) = LiveStreamabilityNode::from_value(val) { return Some(YTNode::LiveStreamability(n)); }
+        }
+        if val.get("videoTitleHeaderViewModel").is_some() || val.get("videoTitleHeaderView").is_some() {
+            if let Some(n) = VideoTitleHeaderViewNode::from_value(val) { return Some(YTNode::VideoTitleHeaderView(n)); }
+        }
+        if val.get("interstitialViewModel").is_some() || val.get("interstitialView").is_some() {
+            if let Some(n) = InterstitialViewNode::from_value(val) { return Some(YTNode::InterstitialView(n)); }
+        }
+        if val.get("playerInterstitialRenderer").is_some() || val.get("playerInterstitial").is_some() {
+            if let Some(n) = PlayerInterstitialNode::from_value(val) { return Some(YTNode::PlayerInterstitial(n)); }
+        }
+        if val.get("commentImageAttachmentViewModel").is_some() || val.get("commentImageAttachmentView").is_some() {
+            if let Some(n) = CommentImageAttachmentViewNode::from_value(val) { return Some(YTNode::CommentImageAttachmentView(n)); }
+        }
+        if val.get("toggleableListItemViewModel").is_some() || val.get("toggleableListItemView").is_some() {
+            if let Some(n) = ToggleableListItemViewNode::from_value(val) { return Some(YTNode::ToggleableListItemView(n)); }
+        }
+        if val.get("linearLayoutViewModel").is_some() || val.get("linearLayoutView").is_some() {
+            if let Some(n) = LinearLayoutViewNode::from_value(val) { return Some(YTNode::LinearLayoutView(n)); }
+        }
+        if val.get("menuCustomIconItemRenderer").is_some() || val.get("menuCustomIconItem").is_some() {
+            if let Some(n) = MenuCustomIconItemNode::from_value(val) { return Some(YTNode::MenuCustomIconItem(n)); }
+        }
+        if val.get("videoDescriptionGamingSectionRenderer").is_some() || val.get("videoDescriptionGamingSection").is_some() {
+            if let Some(n) = VideoDescriptionGamingSectionNode::from_value(val) { return Some(YTNode::VideoDescriptionGamingSection(n)); }
+        }
+        if val.get("courseProgressViewModel").is_some() || val.get("courseProgressView").is_some() {
+            if let Some(n) = CourseProgressViewNode::from_value(val) { return Some(YTNode::CourseProgressView(n)); }
+        }
+        if val.get("compactInfocardRenderer").is_some() || val.get("compactInfocard").is_some() {
+            if let Some(n) = CompactInfocardNode::from_value(val) { return Some(YTNode::CompactInfocard(n)); }
+        }
+        if val.get("mediaLockupRenderer").is_some() || val.get("mediaLockup").is_some() {
+            if let Some(n) = MediaLockupNode::from_value(val) { return Some(YTNode::MediaLockup(n)); }
+        }
+        if val.get("structuredDescriptionVideoLockupRenderer").is_some() || val.get("structuredDescriptionVideoLockup").is_some() {
+            if let Some(n) = StructuredDescriptionVideoLockupNode::from_value(val) { return Some(YTNode::StructuredDescriptionVideoLockup(n)); }
         }
 
         None

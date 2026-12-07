@@ -124,10 +124,15 @@ pub struct ParsedResponse {
     pub refinements: Option<Vec<String>>,
     pub estimated_results: Option<u64>,
     pub playability_status: Option<PlayabilityStatus>,
+    pub playability_status_memo: Vec<YTNode>,
     pub streaming_data: Option<StreamingData>,
     pub video_details: Option<VideoDetails>,
     pub captions: Option<Value>,
     pub playback_tracking: Option<PlaybackTracking>,
+    pub poll_delay_ms: Option<String>,
+    pub stop_heartbeat: Option<bool>,
+    pub heartbeat_server_data: Option<String>,
+    pub heartbeat_params: Option<crate::models::video::HeartbeatParams>,
     pub player_config: Option<Value>,
     pub bg_challenge: Option<BotguardChallenge>,
     pub target_id: Option<String>,
@@ -386,6 +391,22 @@ impl crate::parser::nodes::misc::channels_comments::CommentViewNode {
                 .or(self.author_channel_id.take());
         }
 
+        if let Some(surface_key) = self.keys.comment_surface.as_deref() {
+            let surface = mutations.iter().find_map(|m| {
+                let s = m.pointer("/payload/commentSurfaceEntityPayload")?;
+                (s.get("key").and_then(Value::as_str) == Some(surface_key)).then_some(s)
+            });
+            if let Some(attachment_val) = surface.and_then(|s| s.get("imageAttachmentViewModel")) {
+                if let Some(att) =
+                    crate::parser::nodes::misc::upstream_v18::CommentImageAttachmentViewNode::from_value(
+                        attachment_val,
+                    )
+                {
+                    self.image_attachment = Some(att);
+                }
+            }
+        }
+
         let toolbar_state = mutations.iter().find_map(|m| {
             let s = m.pointer("/payload/engagementToolbarStateEntityPayload")?;
             (s.get("key").and_then(Value::as_str) == self.keys.toolbar_state.as_deref())
@@ -489,6 +510,23 @@ impl crate::parser::Parser {
             .get("playabilityStatus")
             .cloned()
             .and_then(|v| serde_json::from_value(v).ok());
+        parsed.playability_status_memo = data
+            .pointer("/playabilityStatus/liveStreamability")
+            .map(crate::parser::Parser::parse_tree_reporting)
+            .unwrap_or_default();
+        parsed.poll_delay_ms = data
+            .get("pollDelayMs")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        parsed.stop_heartbeat = data.get("stopHeartbeat").and_then(Value::as_bool);
+        parsed.heartbeat_server_data = data
+            .get("heartbeatServerData")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        parsed.heartbeat_params = data
+            .get("heartbeatParams")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok());
         parsed.streaming_data = data
             .get("streamingData")
             .cloned()
@@ -534,5 +572,53 @@ impl crate::parser::Parser {
         parsed.apply_comments_mutations();
 
         parsed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_response_extracts_heartbeat_and_live_streamability_memo() {
+        let raw = json!({
+            "playabilityStatus": {
+                "status": "LIVE_STREAM_OFFLINE",
+                "liveStreamability": {
+                    "liveStreamabilityRenderer": {
+                        "videoId": "live_vid",
+                        "offlineSlate": {
+                            "liveStreamOfflineSlateRenderer": {
+                                "mainText": { "simpleText": "Offline" }
+                            }
+                        }
+                    }
+                }
+            },
+            "pollDelayMs": "15000",
+            "stopHeartbeat": true,
+            "heartbeatServerData": "srv_blob",
+            "heartbeatParams": {
+                "heartbeatToken": "tok_hb",
+                "intervalMilliseconds": "15000"
+            }
+        });
+
+        let parsed = crate::parser::Parser::parse_response(&raw);
+        assert_eq!(parsed.poll_delay_ms.as_deref(), Some("15000"));
+        assert_eq!(parsed.stop_heartbeat, Some(true));
+        assert_eq!(parsed.heartbeat_server_data.as_deref(), Some("srv_blob"));
+        assert_eq!(
+            parsed
+                .heartbeat_params
+                .as_ref()
+                .and_then(|p| p.heartbeat_token.as_deref()),
+            Some("tok_hb")
+        );
+        assert!(parsed
+            .playability_status_memo
+            .iter()
+            .any(|n| matches!(n, YTNode::LiveStreamability(_))));
     }
 }
