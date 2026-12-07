@@ -1,6 +1,7 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import { Check, Copy, ExternalLink, FileCode } from 'lucide-react';
 import { AsciiField } from './AsciiField';
+import { renderHighlightedCode } from './highlight';
 
 interface CrateStats {
   downloads: number;
@@ -19,7 +20,27 @@ interface CratesApiResponse {
   };
 }
 
-const TAB_IDS = ['stream', 'music', 'channel', 'livechat', 'oauth'] as const;
+interface DependentProject {
+  id: string;
+  name: string;
+  description: string;
+  repoUrl: string;
+  crateUrl?: string;
+  spec: string;
+}
+
+interface ReverseDepsApiResponse {
+  versions?: Array<{
+    crate?: string;
+    num?: string;
+    description?: string | null;
+    repository?: string | null;
+    homepage?: string | null;
+    yanked?: boolean;
+  }>;
+}
+
+const TAB_IDS = ['stream', 'music', 'channel', 'livechat', 'oauth', 'errors'] as const;
 type TabId = (typeof TAB_IDS)[number];
 
 const TAB_LABELS: Record<TabId, string> = {
@@ -28,6 +49,7 @@ const TAB_LABELS: Record<TabId, string> = {
   channel: 'Channel',
   livechat: 'Live chat',
   oauth: 'OAuth2',
+  errors: 'Errors',
 };
 
 const CODE_SNIPPETS: Record<TabId, { file: string; title: string; code: string }> = {
@@ -140,53 +162,53 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }`,
   },
+  errors: {
+    file: 'src/error.rs',
+    title: 'Handle network, auth, and API errors',
+    code: `use innertube_rs::{Innertube, InnertubeError, SessionOptions};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let options = SessionOptions {
+        po_token: std::env::var("INNERTUBE_PO_TOKEN").ok(),
+        cookie: std::env::var("INNERTUBE_COOKIE").ok(),
+        ..Default::default()
+    };
+    let yt = Innertube::with_options(options).await?;
+
+    match yt.get_video_info("dQw4w9WgXcQ").await {
+        Ok(info) => {
+            if let Some(details) = info.video_details {
+                println!("Loaded: {}", details.title);
+            }
+        }
+        Err(InnertubeError::Network(err)) => eprintln!("Retryable HTTP error: {err}"),
+        Err(InnertubeError::AuthenticationRequired(msg)) => eprintln!("BotGuard or sign-in required: {msg}"),
+        Err(InnertubeError::Restricted(msg)) => eprintln!("Region or age restriction: {msg}"),
+        Err(InnertubeError::Api { status, message }) => eprintln!("YouTube API {status}: {message}"),
+        Err(InnertubeError::Player(msg)) => eprintln!("Decipher failed: {msg}"),
+        Err(err) => eprintln!("Other error: {err}"),
+    }
+
+    Ok(())
+}`,
+  },
 };
 
-const KEYWORDS = /\b(use|async|fn|let|await|match|for|in|if|else|Ok|Some|None|Result|Box|dyn)\b/g;
-
-function renderHighlightedLine(line: string, lineIndex: number): ReactNode {
-  const commentPos = line.indexOf('//');
-  const codePart = commentPos >= 0 ? line.slice(0, commentPos) : line;
-  const commentPart = commentPos >= 0 ? line.slice(commentPos) : '';
-
-  const parts: ReactNode[] = [];
-  let cursor = 0;
-  KEYWORDS.lastIndex = 0;
-  let match = KEYWORDS.exec(codePart);
-  while (match) {
-    if (match.index > cursor) {
-      parts.push(codePart.slice(cursor, match.index));
-    }
-    parts.push(
-      <span key={`kw-${lineIndex}-${match.index}`} className="tok-kw">
-        {match[0]}
-      </span>
-    );
-    cursor = match.index + match[0].length;
-    match = KEYWORDS.exec(codePart);
-  }
-  if (cursor < codePart.length) {
-    parts.push(codePart.slice(cursor));
-  }
-  if (commentPart) {
-    parts.push(
-      <span key={`cm-${lineIndex}`} className="tok-comment">
-        {commentPart}
-      </span>
-    );
-  }
-  return parts;
-}
-
-function renderHighlightedCode(code: string): ReactNode {
-  const lines = code.split('\n');
-  return lines.map((line, i) => (
-    <span key={i}>
-      {renderHighlightedLine(line, i)}
-      {i < lines.length - 1 ? '\n' : ''}
-    </span>
-  ));
-}
+const RESILIENCE_NOTES = [
+  {
+    title: 'Clear error categories',
+    body: 'Separates network drops, sign-in checks, regional blocks, decipher failures, and API errors so callers can retry selectively.',
+  },
+  {
+    title: 'IP and BotGuard blocks',
+    body: 'Falls back across YouTube player clients automatically, with optional proof-of-origin tokens and browser cookies when challenged.',
+  },
+  {
+    title: 'Schema drift safety',
+    body: 'Skips unfamiliar YouTube layouts without crashing, and treats optional response fields safely when upstream formats shift.',
+  },
+];
 
 const RUNTIME_ROWS = [
   { label: 'Signature transforms', value: 'Embedded QuickJS' },
@@ -238,12 +260,69 @@ const OPERATIONS = [
   },
 ];
 
+const ADVANTAGES = [
+  {
+    title: 'Zero external runtimes',
+    body: 'Ship one native binary with no Node.js sidecar, Python runtime, or yt-dlp subprocess.',
+    span: 'bento-tile--wide bento-tile--lead',
+  },
+  {
+    title: 'In-memory deciphering',
+    body: 'Run YouTube player scripts and n-token transforms directly inside embedded QuickJS.',
+    span: 'bento-tile--narrow',
+  },
+  {
+    title: 'Typed Rust models',
+    body: 'Parse polymorphic InnerTube responses into strongly typed serde structs instead of raw JSON.',
+    span: 'bento-tile--narrow',
+  },
+  {
+    title: 'Native async HTTP/2',
+    body: 'Built on Tokio and reqwest with rustls TLS, cookie handling, and oversized header support.',
+    span: 'bento-tile--wide',
+  },
+];
+
+const BENCHMARK_ROWS = [
+  { metric: 'Binary size (Windows x64)', innertube: '10.3\u00A0MB', ytdlp: '22.5\u00A0MB', delta: '2.2x smaller' },
+  { metric: 'CLI cold start (--help)', innertube: '31\u00A0ms', ytdlp: '1.84\u00A0s', delta: '59x faster' },
+  { metric: 'Video metadata JSON', innertube: '1.17\u00A0s', ytdlp: '3.11\u00A0s', delta: '2.7x faster' },
+  { metric: 'Audio stream URL', innertube: '1.16\u00A0s', ytdlp: '2.91\u00A0s', delta: '2.5x faster' },
+];
+
+const INITIAL_DEPENDENTS: DependentProject[] = [
+  {
+    id: 'noctune',
+    name: 'Noctune',
+    description: 'Lightweight desktop music player for YouTube playback without a browser.',
+    repoUrl: 'https://github.com/caya8205-2/noctune',
+    spec: 'Desktop app',
+  },
+  {
+    id: 'goosemusic',
+    name: 'goosemusic',
+    description: 'Music player with YouTube search, local playback, and OS media controls.',
+    repoUrl: 'https://github.com/GooseOb/music_plr',
+    crateUrl: 'https://crates.io/crates/goosemusic',
+    spec: 'v1.7.4',
+  },
+  {
+    id: 'gtmd',
+    name: 'gtmd',
+    description: 'Background audio daemon (library and binary) with YouTube feature support.',
+    repoUrl: 'https://github.com/craftty-org/gtm',
+    crateUrl: 'https://crates.io/crates/gtmd',
+    spec: 'v0.2.98',
+  },
+];
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('stream');
   const [copiedCommand, setCopiedCommand] = useState<'add' | 'install' | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [fieldPaused, setFieldPaused] = useState(false);
   const [crateStats, setCrateStats] = useState<CrateStats | null>(null);
+  const [dependents, setDependents] = useState<DependentProject[]>(INITIAL_DEPENDENTS);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -264,6 +343,45 @@ export default function App() {
       .catch(() => {
         // Keep static fallback when offline or blocked
       });
+
+    fetch('https://crates.io/api/v1/crates/innertube-rs/reverse_dependencies', {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<ReverseDepsApiResponse>) : null))
+      .then((data) => {
+        const versions = data?.versions;
+        if (!Array.isArray(versions) || versions.length === 0) return;
+
+        const merged = INITIAL_DEPENDENTS.map((item) => ({ ...item }));
+        const indexById = new Map(merged.map((item, idx) => [item.id, idx]));
+
+        for (const v of versions) {
+          if (v.yanked || !v.crate) continue;
+          const id = v.crate.toLowerCase();
+          const existingIdx = indexById.get(id);
+          if (existingIdx !== undefined) {
+            if (v.num) {
+              merged[existingIdx].spec = `v${v.num}`;
+            }
+          } else {
+            const url = v.repository || v.homepage || `https://crates.io/crates/${v.crate}`;
+            indexById.set(id, merged.length);
+            merged.push({
+              id,
+              name: v.crate,
+              description: v.description?.trim() || 'Rust crate depending on innertube-rs.',
+              repoUrl: url,
+              crateUrl: `https://crates.io/crates/${v.crate}`,
+              spec: v.num ? `v${v.num}` : 'Crate',
+            });
+          }
+        }
+        setDependents(merged);
+      })
+      .catch(() => {
+        // Keep seeded dependents when offline or blocked
+      });
+
     return () => controller.abort();
   }, []);
 
@@ -309,37 +427,22 @@ export default function App() {
           </div>
 
           <nav className="slab-links" aria-label="Primary">
-            <button
-              type="button"
-              onClick={() => handleCopyCommand('add')}
-              className="key key--quiet slab-nav-copy"
-            >
-              {copiedCommand === 'add' ? 'Copied' : 'Copy cargo add'}
-            </button>
             <a
               href="https://crates.io/crates/innertube-rs"
               target="_blank"
               rel="noopener noreferrer"
-              className="slab-link slab-nav-crates"
+              className="slab-link"
             >
               crates.io
-            </a>
-            <a
-              href="https://docs.rs/innertube-rs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="slab-link inline-flex items-center gap-1"
-            >
-              <span>docs.rs</span>
-              <ExternalLink size={16} aria-hidden="true" />
             </a>
             <a
               href="https://deepwiki.com/caya8205-2/innertube-rs"
               target="_blank"
               rel="noopener noreferrer"
-              className="slab-link"
+              className="slab-link inline-flex items-center gap-1"
             >
-              DeepWiki
+              <span>DeepWiki</span>
+              <ExternalLink size={16} aria-hidden="true" />
             </a>
             <a
               href="https://github.com/caya8205-2/innertube-rs"
@@ -377,7 +480,7 @@ export default function App() {
                     type="button"
                     onClick={() => handleCopyCommand('add')}
                     aria-label="Copy library dependency command"
-                    className="key key--primary"
+                    className="key key--quiet"
                   >
                     {copiedCommand === 'add' ? 'Copied' : 'Copy'}
                   </button>
@@ -399,14 +502,23 @@ export default function App() {
                 </div>
               </div>
 
+              <div className="hero-actions">
+                <a href="./guide/" className="key key--primary">
+                  Get started
+                </a>
+                <a
+                  href="https://deepwiki.com/caya8205-2/innertube-rs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="key key--quiet"
+                >
+                  <span>API documentation</span>
+                  <ExternalLink size={16} aria-hidden="true" />
+                </a>
+              </div>
+
               <p className="hero-note">
                 No Node.js or Python subprocess. MIT licensed.
-                {crateStats ? (
-                  <>
-                    {' '}
-                    <span className="num">{crateStats.downloads.toLocaleString('en-US')}</span> downloads on crates.io.
-                  </>
-                ) : null}
               </p>
             </div>
 
@@ -425,6 +537,60 @@ export default function App() {
                   {fieldPaused ? 'Play field' : 'Pause field'}
                 </button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="section-why">
+          <div className="container">
+            <div className="section-head">
+              <h2>Why innertube-rs</h2>
+              <p className="lead">One native binary instead of Node.js sidecars or yt-dlp subprocesses.</p>
+            </div>
+
+            <div className="why-bento">
+              {ADVANTAGES.map((item) => (
+                <article key={item.title} className={`cut bento-tile ${item.span}`}>
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
+                </article>
+              ))}
+            </div>
+
+            <div className="bench-block">
+              <div className="bench-head">
+                <h3>Local benchmark</h3>
+                <p>
+                  Median of 3 to 5 runs on Windows x64 (video <code>dQw4w9WgXcQ</code>, release binary vs standalone <code>yt-dlp 2026.10.26</code>). Network latency varies by region.
+                </p>
+              </div>
+
+              <table className="bench-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Measurement</th>
+                    <th scope="col">innertube-rs</th>
+                    <th scope="col">yt-dlp</th>
+                    <th scope="col">Difference</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {BENCHMARK_ROWS.map((row) => (
+                    <tr key={row.metric}>
+                      <td data-label="Measurement">{row.metric}</td>
+                      <td data-label="innertube-rs" className="num bench-highlight">
+                        {row.innertube}
+                      </td>
+                      <td data-label="yt-dlp" className="num">
+                        {row.ytdlp}
+                      </td>
+                      <td data-label="Difference" className="num bench-delta">
+                        {row.delta}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </section>
@@ -495,6 +661,15 @@ export default function App() {
               <pre className="graphite-showcase__pre">
                 <code>{renderHighlightedCode(CODE_SNIPPETS[activeTab].code)}</code>
               </pre>
+            </div>
+
+            <div className="resilience-strip">
+              {RESILIENCE_NOTES.map((note) => (
+                <article key={note.title} className="resilience-item">
+                  <h3>{note.title}</h3>
+                  <p>{note.body}</p>
+                </article>
+              ))}
             </div>
           </div>
         </section>
@@ -574,11 +749,69 @@ export default function App() {
           </div>
         </section>
 
+        <section className="section-dependents">
+          <div className="container">
+            <div className="section-head">
+              <h2>Built with innertube-rs</h2>
+              <p className="lead">Apps and crates depending on innertube-rs.</p>
+            </div>
+
+            <ul className="dependents-list">
+              {dependents.map((item) => (
+                <li key={item.id} className="dependent-row">
+                  <div className="dependent-name">
+                    <h3>{item.name}</h3>
+                    <span className="dependent-spec">{item.spec}</span>
+                  </div>
+                  <p className="dependent-desc">{item.description}</p>
+                  <div className="dependent-links">
+                    <a
+                      href={item.repoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="slab-link inline-flex items-center gap-1"
+                    >
+                      <span>GitHub</span>
+                      <ExternalLink size={16} aria-hidden="true" />
+                    </a>
+                    {item.crateUrl ? (
+                      <a
+                        href={item.crateUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="slab-link"
+                      >
+                        crates.io
+                      </a>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section className="section-disclaimer">
+          <div className="container disclaimer-grid">
+            <div className="disclaimer-head">
+              <h2>Disclaimer</h2>
+            </div>
+            <div className="disclaimer-body">
+              <p>
+                innertube-rs is an independent open-source project and is not affiliated with, endorsed by, or sponsored by YouTube or Google LLC. YouTube and related marks belong to their respective owners.
+              </p>
+              <p>
+                This client interacts with YouTube’s undocumented InnerTube API, which may change without notice. You are responsible for complying with YouTube’s Terms of Service and applicable copyright laws when using this library or CLI.
+              </p>
+            </div>
+          </div>
+        </section>
+
         <section className="section-close">
           <div className="container close-grid">
             <div className="close-head">
-              <h2>Add innertube-rs to Cargo</h2>
-              <p className="lead">Library crate or standalone CLI binary from crates.io.</p>
+              <h2>Available on crates.io</h2>
+              <p className="lead">Published as a Rust library crate and standalone CLI binary.</p>
               {crateStats ? (
                 <dl className="crate-stats">
                   <div>
@@ -598,50 +831,15 @@ export default function App() {
             </div>
 
             <div className="close-action">
-              <div className="cut counter-box close-cmd-box">
-                <div className="counter-row">
-                  <div className="counter-cmd">
-                    <span className="counter-prompt" aria-hidden="true">$</span>
-                    <code className="select-all">cargo add innertube-rs</code>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyCommand('add')}
-                    aria-label="Copy cargo add command"
-                    className="key key--quiet"
-                  >
-                    {copiedCommand === 'add' ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="close-links">
-                <a
-                  href="https://docs.rs/innertube-rs"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="slab-link inline-flex items-center gap-1"
-                >
-                  <span>Read docs.rs</span>
-                  <ExternalLink size={16} aria-hidden="true" />
-                </a>
-                <a
-                  href="https://deepwiki.com/caya8205-2/innertube-rs"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="slab-link"
-                >
-                  DeepWiki
-                </a>
-                <a
-                  href="https://github.com/caya8205-2/innertube-rs"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="slab-link"
-                >
-                  Source on GitHub
-                </a>
-              </div>
+              <a
+                href="https://crates.io/crates/innertube-rs"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="key"
+              >
+                <span>Open on crates.io</span>
+                <ExternalLink size={16} aria-hidden="true" />
+              </a>
             </div>
           </div>
         </section>
@@ -655,40 +853,9 @@ export default function App() {
             <span>MIT License</span>
           </div>
 
-          <div className="colophon-links">
-            <a
-              href="https://crates.io/crates/innertube-rs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="slab-link"
-            >
-              crates.io
-            </a>
-            <a
-              href="https://docs.rs/innertube-rs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="slab-link"
-            >
-              docs.rs
-            </a>
-            <a
-              href="https://deepwiki.com/caya8205-2/innertube-rs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="slab-link"
-            >
-              DeepWiki
-            </a>
-            <a
-              href="https://github.com/caya8205-2/innertube-rs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="slab-link"
-            >
-              GitHub
-            </a>
-          </div>
+          <a href="#main" className="slab-link">
+            Back to top
+          </a>
         </div>
       </footer>
     </div>
