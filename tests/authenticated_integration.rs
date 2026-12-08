@@ -2,7 +2,7 @@
 
 use innertube_rs::{
     ActionResult, CreateCommentResult, CreatePlaylistResult, Innertube, InnertubeError,
-    NotificationPreferenceType, Session, SessionOptions,
+    NotificationPreferenceType, PlaylistPrivacyStatus, Session, SessionOptions,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -326,4 +326,120 @@ async fn test_live_authenticated_comment_mutation() {
     let test_video_id = "dQw4w9WgXcQ";
     let comment_res = innertube_rs::Actions::create_comment(&yt.session, test_video_id, "Test comment via automated parity test").await;
     println!("Comment creation result: {:?}", comment_res);
+}
+
+fn load_cookie_from_env_or_dotenv() -> Option<String> {
+    if let Ok(val) = std::env::var("INNERTUBE_COOKIE") {
+        let trimmed = val.trim().to_string();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    let raw = std::fs::read_to_string(".env").ok()?;
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("INNERTUBE_COOKIE=") {
+            let unquoted = rest
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .trim()
+                .to_string();
+            if !unquoted.is_empty() {
+                return Some(unquoted);
+            }
+        }
+    }
+    None
+}
+
+#[tokio::test]
+#[ignore = "Live read-only watch history check requiring INNERTUBE_COOKIE in env or .env"]
+async fn test_live_authenticated_history_read_and_search() {
+    let cookie = load_cookie_from_env_or_dotenv();
+    if cookie.is_none() {
+        println!("Skipping live history test: INNERTUBE_COOKIE is not set in env or .env");
+        return;
+    }
+
+    let yt = Innertube::with_options(SessionOptions {
+        cookie,
+        ..Default::default()
+    })
+    .await
+    .expect("Authenticated Innertube should initialize");
+    assert!(yt.session.is_authenticated());
+
+    let feed = yt
+        .get_history(None)
+        .await
+        .expect("Authenticated get_history should succeed");
+    println!(
+        "History feed -> videos: {}, is_paused: {}, search_ep: {}, clear_ep: {}, pause_ep: {}, resume_ep: {}, remove_eps: {}",
+        feed.videos.len(),
+        feed.is_paused,
+        feed.search_endpoint.is_some(),
+        feed.clear_endpoint.is_some(),
+        feed.pause_endpoint.is_some(),
+        feed.resume_endpoint.is_some(),
+        feed.remove_endpoints.len()
+    );
+    assert!(
+        feed.clear_endpoint.is_some()
+            || feed.pause_endpoint.is_some()
+            || feed.resume_endpoint.is_some(),
+        "Expected watch history feed action controls when authenticated"
+    );
+
+    if feed.search_endpoint.is_some() {
+        let search_res = yt
+            .search_history("a")
+            .await
+            .expect("Authenticated search_history should succeed");
+        println!("History search('a') -> videos: {}", search_res.videos.len());
+    }
+}
+
+#[tokio::test]
+#[ignore = "Live reversible playlist creation test requiring INNERTUBE_COOKIE and INNERTUBE_MUTATION_TEST=1"]
+async fn test_live_authenticated_create_playlist_with_options_cleanup() {
+    let cookie = load_cookie_from_env_or_dotenv();
+    let allow_mutation = std::env::var("INNERTUBE_MUTATION_TEST").unwrap_or_default() == "1";
+    if cookie.is_none() || !allow_mutation {
+        println!("Skipping live playlist options test: INNERTUBE_COOKIE or INNERTUBE_MUTATION_TEST=1 is not set");
+        return;
+    }
+
+    let yt = Innertube::with_options(SessionOptions {
+        cookie,
+        ..Default::default()
+    })
+    .await
+    .expect("Authenticated Innertube should initialize");
+    assert!(yt.session.is_authenticated());
+
+    let create_res = yt
+        .create_playlist_with_options(
+            "innertube-rs temp test",
+            Some(&["dQw4w9WgXcQ"]),
+            Some(PlaylistPrivacyStatus::Private),
+            Some("Temporary automated verification playlist"),
+        )
+        .await
+        .expect("Authenticated create_playlist_with_options should succeed");
+
+    println!("create_playlist_with_options -> {:?}", create_res);
+    assert!(create_res.success, "Playlist creation should report success");
+
+    if let Some(pid) = create_res.playlist_id {
+        let del_res = yt
+            .delete_playlist(&pid)
+            .await
+            .expect("Authenticated delete_playlist cleanup should succeed");
+        println!("Cleanup delete_playlist -> {:?}", del_res);
+        assert!(del_res.success, "Playlist cleanup deletion should succeed");
+    }
 }

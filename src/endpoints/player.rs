@@ -22,6 +22,15 @@ fn has_playable_streams(player_response: &PlayerResponse) -> bool {
         })
 }
 
+fn preserve_fallback_microformat(
+    target: &mut PlayerResponse,
+    initial_microformat: Option<serde_json::Value>,
+) {
+    if target.microformat.is_none() {
+        target.microformat = initial_microformat;
+    }
+}
+
 fn should_try_player_fallback(
     player_response: &PlayerResponse,
     options: Option<&GetVideoInfoOptions>,
@@ -98,6 +107,7 @@ pub async fn fetch_player_response_with_options(
     // silently fall through to unrelated player clients. The fallback chain is only for the
     // default generic player path.
     let needs_fallback = should_try_player_fallback(&player_response, options);
+    let initial_microformat = player_response.microformat.clone();
 
     if needs_fallback {
         let mut android_prog_formats = Vec::new();
@@ -182,6 +192,7 @@ pub async fn fetch_player_response_with_options(
                 }
             }
         }
+        preserve_fallback_microformat(&mut player_response, initial_microformat);
     }
 
     if player_response.playability_status.status != "OK" {
@@ -655,5 +666,22 @@ mod tests {
         let live = hb.live_streamability.expect("live_streamability must parse");
         assert_eq!(live.video_id, "live_vid");
         assert_eq!(live.broadcast_id.as_deref(), Some("bc1"));
+    }
+
+    #[test]
+    fn preserve_fallback_microformat_retains_dates_when_fallback_omits_it() {
+        let mut fallback = make_test_player_response();
+        assert!(fallback.microformat.is_none());
+
+        let initial_mf = Some(json!({
+            "playerMicroformatRenderer": {
+                "publishDate": "2009-10-24T23:57:33-07:00",
+                "uploadDate": "2009-10-24T23:57:33-07:00"
+            }
+        }));
+        preserve_fallback_microformat(&mut fallback, initial_mf);
+
+        assert_eq!(fallback.publish_date(), Some("2009-10-24T23:57:33-07:00"));
+        assert_eq!(fallback.upload_date(), Some("2009-10-24T23:57:33-07:00"));
     }
 }
