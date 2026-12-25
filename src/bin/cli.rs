@@ -34,10 +34,10 @@ async fn main() {
         eprintln!("Usage: innertube <command> <query_or_id_or_url> [options]");
         eprintln!("Commands:");
         eprintln!("  info <id> [--client <name>]                    Output video metadata as JSON");
-        eprintln!("  stream <id> [--format <ext>] [--quality <q>] [--client <name>]");
+        eprintln!("  stream <id> [--format <ext>] [--quality <q>] [--client <name>] [--cookies <file>] [--cookies-from-browser firefox[:profile]]");
         eprintln!("  search <query> [--limit <n>]                   Output search results as JSON");
         eprintln!("  playlist <id_or_url> [--limit <n>]             Output playlist details and tracks as JSON");
-        eprintln!("  download <id> [--output-audio <p>] [--output-video <p>] [--format <ext>] [--client <name>]");
+        eprintln!("  download <id> [--output-audio <p>] [--output-video <p>] [--format <ext>] [--client <name>] [--cookies <file>] [--cookies-from-browser firefox[:profile]]");
         exit(if is_help { 0 } else { 1 });
     }
 
@@ -51,6 +51,10 @@ async fn main() {
     let mut output_video: Option<String> = None;
     let mut po_token: Option<String> = std::env::var("INNERTUBE_PO_TOKEN").or_else(|_| std::env::var("POT")).ok();
     let mut cookie_input: Option<String> = std::env::var("INNERTUBE_COOKIES").ok();
+    let mut cookies_browser: Option<String> = std::env::var("INNERTUBE_COOKIES_FROM_BROWSER")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let mut client_override: Option<String> = std::env::var("INNERTUBE_CLIENT")
         .ok()
         .map(|s| s.trim().to_uppercase())
@@ -105,11 +109,27 @@ async fn main() {
             cookie_input = Some(args[i + 1].clone());
             i += 2;
             continue;
+        } else if args[i] == "--cookies-from-browser" && i + 1 < args.len() {
+            cookies_browser = Some(args[i + 1].clone());
+            i += 2;
+            continue;
         }
         i += 1;
     }
 
-    let parsed_cookie = cookie_input.map(|c| parse_cookies_input(&c));
+    let parsed_cookie = if let Some(c) = cookie_input {
+        Some(parse_cookies_input(&c))
+    } else if let Some(ref browser_spec) = cookies_browser {
+        match innertube_rs::utils::firefox_cookies::load_youtube_cookies_from_browser(browser_spec) {
+            Ok(cookie_header) => Some(cookie_header),
+            Err(e) => {
+                eprintln!("[innertube] Warning: {e}. Continuing without browser cookies.");
+                None
+            }
+        }
+    } else {
+        None
+    };
 
     let session_opts = innertube_rs::core::session::SessionOptions {
         po_token: po_token.clone(),
