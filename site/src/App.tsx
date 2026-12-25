@@ -422,7 +422,7 @@ export default function App() {
               / innertube-rs
             </a>
             <span className="slab-version">
-              v0.14.1
+              v0.15.0
             </span>
           </div>
 
